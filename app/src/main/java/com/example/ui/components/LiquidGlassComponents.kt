@@ -553,7 +553,7 @@ fun LiquidGlassDialogSurface(
  */
 object LiquidGlassSheetDefaults {
     @Composable
-    fun containerColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)
+    fun containerColor(): Color = MaterialTheme.colorScheme.surface.copy(alpha = if (ZestThemeState.isDark) 0.18f else 0.22f)
 
     @Composable
     fun scrimColor(): Color = MaterialTheme.colorScheme.background.copy(alpha = 0.42f)
