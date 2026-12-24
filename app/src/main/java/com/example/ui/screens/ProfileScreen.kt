@@ -1892,7 +1892,7 @@ private fun NfcStudioSheet(
                                     }
                                 }
                                 Text(
-                                    "If the other phone cannot read HCE, use QR Code or vCard sharing instead.",
+                                    "While armed, a compatible nearby reader can read the card details. Close this sheet to stop sharing; use QR Code or vCard if the other phone cannot read HCE.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ZestInk2
                                 )
