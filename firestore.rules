@@ -1,0 +1,417 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptTs(data, field) {
+      return !(field in data) || isValidTimestamp(data[field]);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId == userId &&
+        isStr(data.name, 1, 120) &&
+        isStr(data.roundType, 1, 40) &&
+        (data.targetRaise is int || data.targetRaise is float) && data.targetRaise >= 0 &&
+        isStr(data.currency, 1, 10) &&
+        isStr(data.industryFocus, 0, 200) &&
+        isStr(data.stage, 0, 60) &&
+        isStr(data.geography, 0, 120) &&
+        isStr(data.thesisSummary, 0, 2000) &&
+        isStr(data.tractionSummary, 0, 2000) &&
+        isStr(data.investmentMemo, 0, 20000) &&
+        data.followUpSlaDays is int && data.followUpSlaDays >= 1 && data.followUpSlaDays <= 90 &&
+        isOptBool(data, 'archived') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStage(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.label, 1, 60) &&
+        data.position is int && data.position >= 0 && data.position <= 100 &&
+        data.kind in ['OPEN', 'WON', 'LOST'] &&
+        isStr(data.colorToken, 1, 30) &&
+        data.archived is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInvestor(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.firmName, 1, 120) &&
+        isStr(data.contactName, 0, 120) &&
+        isStr(data.email, 0, 200) &&
+        isStr(data.role, 0, 120) &&
+        isStr(data.websiteUrl, 0, 500) &&
+        isStr(data.industryFocus, 0, 300) &&
+        isStr(data.pastInvestments, 0, 600) &&
+        isStr(data.checkSizeRange, 0, 80) &&
+        isStr(data.geography, 0, 120) &&
+        data.fitScore is int && data.fitScore >= 0 && data.fitScore <= 100 &&
+        isStr(data.fitRationale, 0, 1500) &&
+        isStr(data.stageId, 1, 128) &&
+        data.commitmentStatus in ['NONE', 'SOFT', 'COMMITTED', 'WIRED'] &&
+        (data.commitmentAmount is int || data.commitmentAmount is float) && data.commitmentAmount >= 0 &&
+        data.responseStatus in ['NONE', 'AWAITING', 'POSITIVE', 'QUESTION', 'PASS', 'OOO', 'BOUNCED'] &&
+        data.doNotContact is bool &&
+        isStr(data.notesSummary, 0, 4000) &&
+        isStr(data.sourceLabel, 0, 200) &&
+        isOptTs(data, 'lastContactedAt') &&
+        isOptTs(data, 'repliedAt') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStageEvent(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isValidId(data.investorId) &&
+        isStr(data.fromStageId, 0, 128) &&
+        isStr(data.toStageId, 1, 128) &&
+        isStr(data.toStageLabel, 1, 60) &&
+        isValidTimestamp(data.occurredAt);
+    }
+
+    function isValidCampaign(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.name, 1, 120) &&
+        isStr(data.subjectTemplate, 0, 300) &&
+        isStr(data.bodyTemplate, 0, 8000) &&
+        isStr(data.optOutLine, 0, 400) &&
+        data.status in ['DRAFT', 'READY', 'SENT'] &&
+        data.dailyCap is int && data.dailyCap >= 1 && data.dailyCap <= 500 &&
+        data.recipientCount is int && data.recipientCount >= 0 && data.recipientCount <= 5000 &&
+        isOptTs(data, 'sentAt') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRecipient(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isValidId(data.campaignId) &&
+        isValidId(data.investorId) &&
+        isStr(data.investorName, 0, 120) &&
+        isStr(data.firmName, 0, 120) &&
+        isStr(data.email, 0, 200) &&
+        isStr(data.renderedSubject, 0, 400) &&
+        isStr(data.renderedBody, 0, 10000) &&
+        data.deliveryStatus in ['DRAFT', 'SENT', 'DELIVERED', 'BOUNCED'] &&
+        data.opened is bool &&
+        data.clicked is bool &&
+        data.replied is bool &&
+        data.responseStatus in ['NONE', 'AWAITING', 'POSITIVE', 'QUESTION', 'PASS', 'OOO', 'BOUNCED'] &&
+        isOptTs(data, 'sentAt') &&
+        isOptTs(data, 'openedAt') &&
+        isOptTs(data, 'clickedAt') &&
+        isOptTs(data, 'repliedAt') &&
+        isOptStr(data, 'gmailThreadId', 200) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMeeting(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.investorId, 0, 128) &&
+        isStr(data.investorName, 0, 120) &&
+        isStr(data.firmName, 0, 120) &&
+        isStr(data.title, 1, 160) &&
+        data.startAtEpochMs is int && data.startAtEpochMs > 0 &&
+        data.endAtEpochMs is int && data.endAtEpochMs >= data.startAtEpochMs &&
+        isStr(data.attendees, 0, 500) &&
+        isStr(data.meetUrl, 0, 500) &&
+        data.status in ['SCHEDULED', 'COMPLETED', 'CANCELLED'] &&
+        isStr(data.outcome, 0, 200) &&
+        isStr(data.preCallBrief, 0, 4000) &&
+        isStr(data.notes, 0, 4000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTask(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isStr(data.investorId, 0, 128) &&
+        isStr(data.investorName, 0, 120) &&
+        isStr(data.title, 1, 200) &&
+        data.dueAtEpochMs is int && data.dueAtEpochMs > 0 &&
+        data.priority in ['HIGH', 'MEDIUM', 'LOW'] &&
+        data.completed is bool &&
+        isStr(data.notes, 0, 2000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNote(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        isValidId(data.investorId) &&
+        isStr(data.body, 1, 4000) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdvisorMessage(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.projectId) &&
+        data.mode in ['DILIGENCE', 'COACH'] &&
+        data.role in ['USER', 'MODEL'] &&
+        isStr(data.content, 1, 15000) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDnc(data, userId) {
+      return data.userId == userId &&
+        isStr(data.email, 3, 200) &&
+        isStr(data.reason, 0, 300) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.userId == userId &&
+        isStr(data.fullName, 0, 120) &&
+        isStr(data.title, 0, 120) &&
+        isStr(data.company, 0, 120) &&
+        isStr(data.email, 0, 200) &&
+        isStr(data.phone, 0, 40) &&
+        isStr(data.websiteUrl, 0, 500) &&
+        isStr(data.pitchDeckUrl, 0, 500) &&
+        isStr(data.linkedinHandle, 0, 200) &&
+        isStr(data.xHandle, 0, 100) &&
+        isStr(data.location, 0, 120) &&
+        isStr(data.tagline, 0, 240) &&
+        data.selectedCardDesignId in ['zest_signature', 'obsidian_metal', 'alabaster_editorial', 'cobalt_glass', 'sunset_founder', 'emerald_ledger', 'brutalist_mono', 'aurora_mesh', 'terminal_dev', 'crimson_keynote', 'arctic_minimal', 'royal_foil'] &&
+        data.showQrOnCard is bool &&
+        data.nfcChipEnabled is bool &&
+        data.onboardingCompleted is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      match /projects/{projectId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow create: if isOwner(userId) && isValidId(projectId) &&
+          incoming().keys().hasAll(['userId', 'name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'createdAt', 'updatedAt']) &&
+          isValidProject(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(projectId) &&
+          isValidProject(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId);
+      }
+
+      match /stages/{stageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(stageId);
+        allow create: if isOwner(userId) && isValidId(stageId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'label', 'position', 'kind', 'colorToken', 'archived', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'label', 'position', 'kind', 'colorToken', 'archived', 'createdAt', 'updatedAt']) &&
+          isValidStage(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(stageId) &&
+          isValidStage(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['label', 'position', 'kind', 'colorToken', 'archived', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(stageId);
+      }
+
+      match /investors/{investorId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(investorId);
+        allow create: if isOwner(userId) && isValidId(investorId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'lastContactedAt', 'repliedAt', 'createdAt', 'updatedAt']) &&
+          isValidInvestor(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(investorId) &&
+          isValidInvestor(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'lastContactedAt', 'repliedAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(investorId);
+      }
+
+      match /stageEvents/{eventId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow create: if isOwner(userId) && isValidId(eventId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'investorId', 'fromStageId', 'toStageId', 'toStageLabel', 'occurredAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'investorId', 'fromStageId', 'toStageId', 'toStageLabel', 'occurredAt']) &&
+          isValidStageEvent(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      match /campaigns/{campaignId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(campaignId);
+        allow create: if isOwner(userId) && isValidId(campaignId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'name', 'subjectTemplate', 'bodyTemplate', 'optOutLine', 'status', 'dailyCap', 'recipientCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'name', 'subjectTemplate', 'bodyTemplate', 'optOutLine', 'status', 'dailyCap', 'recipientCount', 'sentAt', 'createdAt', 'updatedAt']) &&
+          isValidCampaign(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(campaignId) &&
+          isValidCampaign(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'subjectTemplate', 'bodyTemplate', 'optOutLine', 'status', 'dailyCap', 'recipientCount', 'sentAt', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(campaignId);
+      }
+
+      match /recipients/{recipientId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(recipientId);
+        allow create: if isOwner(userId) && isValidId(recipientId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'campaignId', 'investorId', 'investorName', 'firmName', 'email', 'renderedSubject', 'renderedBody', 'deliveryStatus', 'opened', 'clicked', 'replied', 'responseStatus', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'campaignId', 'investorId', 'investorName', 'firmName', 'email', 'renderedSubject', 'renderedBody', 'deliveryStatus', 'opened', 'clicked', 'replied', 'responseStatus', 'sentAt', 'openedAt', 'clickedAt', 'repliedAt', 'gmailThreadId', 'createdAt', 'updatedAt']) &&
+          isValidRecipient(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(recipientId) &&
+          isValidRecipient(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().campaignId == existing().campaignId &&
+          incoming().investorId == existing().investorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['renderedSubject', 'renderedBody', 'deliveryStatus', 'opened', 'clicked', 'replied', 'responseStatus', 'sentAt', 'openedAt', 'clickedAt', 'repliedAt', 'gmailThreadId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(recipientId);
+      }
+
+      match /meetings/{meetingId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(meetingId);
+        allow create: if isOwner(userId) && isValidId(meetingId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'investorId', 'investorName', 'firmName', 'title', 'startAtEpochMs', 'endAtEpochMs', 'attendees', 'meetUrl', 'status', 'outcome', 'preCallBrief', 'notes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'investorId', 'investorName', 'firmName', 'title', 'startAtEpochMs', 'endAtEpochMs', 'attendees', 'meetUrl', 'status', 'outcome', 'preCallBrief', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidMeeting(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(meetingId) &&
+          isValidMeeting(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['investorId', 'investorName', 'firmName', 'title', 'startAtEpochMs', 'endAtEpochMs', 'attendees', 'meetUrl', 'status', 'outcome', 'preCallBrief', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(meetingId);
+      }
+
+      match /tasks/{taskId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow create: if isOwner(userId) && isValidId(taskId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'investorId', 'investorName', 'title', 'dueAtEpochMs', 'priority', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'investorId', 'investorName', 'title', 'dueAtEpochMs', 'priority', 'completed', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidTask(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(taskId) &&
+          isValidTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['investorId', 'investorName', 'title', 'dueAtEpochMs', 'priority', 'completed', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /notes/{noteId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow create: if isOwner(userId) && isValidId(noteId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'investorId', 'body', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'investorId', 'body', 'createdAt', 'updatedAt']) &&
+          isValidNote(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(noteId) &&
+          isValidNote(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().projectId == existing().projectId &&
+          incoming().investorId == existing().investorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['body', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      match /advisorMessages/{messageId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow create: if isOwner(userId) && isValidId(messageId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'mode', 'role', 'content', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'mode', 'role', 'content', 'createdAt']) &&
+          isValidAdvisorMessage(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(messageId);
+      }
+
+      match /dnc/{dncId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(dncId);
+        allow create: if isOwner(userId) && isValidId(dncId) &&
+          incoming().keys().hasAll(['userId', 'email', 'reason', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'email', 'reason', 'createdAt']) &&
+          isValidDnc(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(dncId);
+      }
+
+      match /profile/{docId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow create: if isOwner(userId) && isValidId(docId) &&
+          incoming().keys().hasAll(['userId', 'fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+          isValidProfile(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(docId) &&
+          isValidProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+    }
+  }
+}

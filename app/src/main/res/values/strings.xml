@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">PitchFlow</string>
+    <string name="notif_channel_follow_ups">Follow-Up Reminders</string>
+    <string name="notif_channel_follow_ups_desc">Scheduled task reminders for investor outreach follow-ups</string>
+    <string name="notif_channel_unresponsive">Unresponsive Investor Alerts</string>
+    <string name="notif_channel_unresponsive_desc">Periodic digests highlighting awaiting investors past your follow-up SLA</string>
+</resources>

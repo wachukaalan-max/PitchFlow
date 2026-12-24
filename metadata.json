@@ -1,0 +1,6 @@
+{
+  "name": "PitchFlow",
+  "description": "Solo founder fundraising command center with bulk email outreach tracking, AI investor matching, pipeline analytics, and pitch coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

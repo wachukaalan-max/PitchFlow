@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Project",
+      "description": "A fundraising round or startup project owned by the solo founder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "roundType": { "type": "string" },
+        "targetRaise": { "type": "number" },
+        "currency": { "type": "string" },
+        "industryFocus": { "type": "string" },
+        "stage": { "type": "string" },
+        "geography": { "type": "string" },
+        "thesisSummary": { "type": "string" },
+        "tractionSummary": { "type": "string" },
+        "investmentMemo": { "type": "string" },
+        "followUpSlaDays": { "type": "integer" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "roundType", "targetRaise", "currency", "industryFocus", "stage", "geography", "thesisSummary", "tractionSummary", "investmentMemo", "followUpSlaDays", "createdAt", "updatedAt"]
+    },
+    "PipelineStage": {
+      "title": "PipelineStage",
+      "description": "A customizable funnel stage belonging to a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "label": { "type": "string" },
+        "position": { "type": "integer" },
+        "kind": { "type": "string", "enum": ["OPEN", "WON", "LOST"] },
+        "colorToken": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "label", "position", "kind", "colorToken", "archived", "createdAt", "updatedAt"]
+    },
+    "Investor": {
+      "title": "Investor",
+      "description": "Investor target record scoped to a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "firmName": { "type": "string" },
+        "contactName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "websiteUrl": { "type": "string" },
+        "industryFocus": { "type": "string" },
+        "pastInvestments": { "type": "string" },
+        "checkSizeRange": { "type": "string" },
+        "geography": { "type": "string" },
+        "fitScore": { "type": "integer" },
+        "fitRationale": { "type": "string" },
+        "stageId": { "type": "string" },
+        "commitmentStatus": { "type": "string", "enum": ["NONE", "SOFT", "COMMITTED", "WIRED"] },
+        "commitmentAmount": { "type": "number" },
+        "responseStatus": { "type": "string", "enum": ["NONE", "AWAITING", "POSITIVE", "QUESTION", "PASS", "OOO", "BOUNCED"] },
+        "doNotContact": { "type": "boolean" },
+        "notesSummary": { "type": "string" },
+        "sourceLabel": { "type": "string" },
+        "lastContactedAt": { "type": "string", "format": "date-time" },
+        "repliedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "firmName", "contactName", "email", "role", "websiteUrl", "industryFocus", "pastInvestments", "checkSizeRange", "geography", "fitScore", "fitRationale", "stageId", "commitmentStatus", "commitmentAmount", "responseStatus", "doNotContact", "notesSummary", "sourceLabel", "createdAt", "updatedAt"]
+    },
+    "StageEvent": {
+      "title": "StageEvent",
+      "description": "Immutable append-only stage transition event for funnel conversion and velocity analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "investorId": { "type": "string" },
+        "fromStageId": { "type": "string" },
+        "toStageId": { "type": "string" },
+        "toStageLabel": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "investorId", "fromStageId", "toStageId", "toStageLabel", "occurredAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Bulk outreach email campaign template and settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "subjectTemplate": { "type": "string" },
+        "bodyTemplate": { "type": "string" },
+        "optOutLine": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "READY", "SENT"] },
+        "dailyCap": { "type": "integer" },
+        "recipientCount": { "type": "integer" },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "name", "subjectTemplate", "bodyTemplate", "optOutLine", "status", "dailyCap", "recipientCount", "createdAt", "updatedAt"]
+    },
+    "CampaignRecipient": {
+      "title": "CampaignRecipient",
+      "description": "Per-recipient outreach message and open/click/reply tracking status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "investorId": { "type": "string" },
+        "investorName": { "type": "string" },
+        "firmName": { "type": "string" },
+        "email": { "type": "string" },
+        "renderedSubject": { "type": "string" },
+        "renderedBody": { "type": "string" },
+        "deliveryStatus": { "type": "string", "enum": ["DRAFT", "SENT", "DELIVERED", "BOUNCED"] },
+        "opened": { "type": "boolean" },
+        "clicked": { "type": "boolean" },
+        "replied": { "type": "boolean" },
+        "responseStatus": { "type": "string", "enum": ["NONE", "AWAITING", "POSITIVE", "QUESTION", "PASS", "OOO", "BOUNCED"] },
+        "sentAt": { "type": "string", "format": "date-time" },
+        "openedAt": { "type": "string", "format": "date-time" },
+        "clickedAt": { "type": "string", "format": "date-time" },
+        "repliedAt": { "type": "string", "format": "date-time" },
+        "gmailThreadId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "campaignId", "investorId", "investorName", "firmName", "email", "renderedSubject", "renderedBody", "deliveryStatus", "opened", "clicked", "replied", "responseStatus", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled investor intro call or partner pitch.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "investorId": { "type": "string" },
+        "investorName": { "type": "string" },
+        "firmName": { "type": "string" },
+        "title": { "type": "string" },
+        "startAtEpochMs": { "type": "integer" },
+        "endAtEpochMs": { "type": "integer" },
+        "attendees": { "type": "string" },
+        "meetUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["SCHEDULED", "COMPLETED", "CANCELLED"] },
+        "outcome": { "type": "string" },
+        "preCallBrief": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "investorId", "investorName", "firmName", "title", "startAtEpochMs", "endAtEpochMs", "attendees", "meetUrl", "status", "outcome", "preCallBrief", "notes", "createdAt", "updatedAt"]
+    },
+    "FollowUpTask": {
+      "title": "FollowUpTask",
+      "description": "Investor follow-up task with due date and priority.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "investorId": { "type": "string" },
+        "investorName": { "type": "string" },
+        "title": { "type": "string" },
+        "dueAtEpochMs": { "type": "integer" },
+        "priority": { "type": "string", "enum": ["HIGH", "MEDIUM", "LOW"] },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "investorId", "investorName", "title", "dueAtEpochMs", "priority", "completed", "notes", "createdAt", "updatedAt"]
+    },
+    "InvestorNote": {
+      "title": "InvestorNote",
+      "description": "Chronological private founder note on an investor.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "investorId": { "type": "string" },
+        "body": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "investorId", "body", "createdAt", "updatedAt"]
+    },
+    "AdvisorMessage": {
+      "title": "AdvisorMessage",
+      "description": "Multi-turn AI diligence chat and pitch coach message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["DILIGENCE", "COACH"] },
+        "role": { "type": "string", "enum": ["USER", "MODEL"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "mode", "role", "content", "createdAt"]
+    },
+    "DncEntry": {
+      "title": "DncEntry",
+      "description": "Do-not-contact email blocklist entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "reason", "createdAt"]
+    },
+    "FounderProfile": {
+      "title": "FounderProfile",
+      "description": "Solo founder identity, digital business card design preferences, NFC/QR toggles, and onboarding status synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "title": { "type": "string" },
+        "company": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "websiteUrl": { "type": "string" },
+        "pitchDeckUrl": { "type": "string" },
+        "linkedinHandle": { "type": "string" },
+        "xHandle": { "type": "string" },
+        "location": { "type": "string" },
+        "tagline": { "type": "string" },
+        "selectedCardDesignId": {
+          "type": "string",
+          "enum": ["zest_signature", "obsidian_metal", "alabaster_editorial", "cobalt_glass", "sunset_founder", "emerald_ledger", "brutalist_mono", "aurora_mesh", "terminal_dev", "crimson_keynote", "arctic_minimal", "royal_foil"]
+        },
+        "showQrOnCard": { "type": "boolean" },
+        "nfcChipEnabled": { "type": "boolean" },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "title", "company", "email", "phone", "websiteUrl", "pitchDeckUrl", "linkedinHandle", "xHandle", "location", "tagline", "selectedCardDesignId", "showQrOnCard", "nfcChipEnabled", "onboardingCompleted", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": { "schema": { "$ref": "#/entities/Project" }, "description": "Founder fundraising projects" },
+    "/users/{userId}/stages/{stageId}": { "schema": { "$ref": "#/entities/PipelineStage" }, "description": "Customizable project pipeline stages" },
+    "/users/{userId}/investors/{investorId}": { "schema": { "$ref": "#/entities/Investor" }, "description": "Investor CRM records" },
+    "/users/{userId}/stageEvents/{eventId}": { "schema": { "$ref": "#/entities/StageEvent" }, "description": "Immutable stage transition log" },
+    "/users/{userId}/campaigns/{campaignId}": { "schema": { "$ref": "#/entities/Campaign" }, "description": "Bulk outreach campaigns" },
+    "/users/{userId}/recipients/{recipientId}": { "schema": { "$ref": "#/entities/CampaignRecipient" }, "description": "Campaign recipient tracking" },
+    "/users/{userId}/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Scheduled investor meetings" },
+    "/users/{userId}/tasks/{taskId}": { "schema": { "$ref": "#/entities/FollowUpTask" }, "description": "Follow-up tasks" },
+    "/users/{userId}/notes/{noteId}": { "schema": { "$ref": "#/entities/InvestorNote" }, "description": "Private investor notes" },
+    "/users/{userId}/advisorMessages/{messageId}": { "schema": { "$ref": "#/entities/AdvisorMessage" }, "description": "AI diligence and coach messages" },
+    "/users/{userId}/dnc/{dncId}": { "schema": { "$ref": "#/entities/DncEntry" }, "description": "Do-not-contact entries" },
+    "/users/{userId}/profile/{docId}": { "schema": { "$ref": "#/entities/FounderProfile" }, "description": "Founder profile and digital business card configuration" }
+  }
+}

@@ -1,0 +1,735 @@
+package com.example.ui.screens
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.Queue
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.AsyncUiState
+import com.example.data.Campaign
+import com.example.data.CampaignRecipient
+import com.example.data.DeliveryStatus
+import com.example.data.DncEntry
+import com.example.data.FounderPreferences
+import com.example.data.Investor
+import com.example.data.Project
+import com.example.data.ResponseStatus
+import com.example.data.safeDeliveryStatus
+import com.example.data.safeResponseStatus
+import com.example.ui.components.ZestCard
+import com.example.ui.components.ZestEmptyState
+import com.example.ui.components.ZestFilterPill
+import com.example.ui.components.ZestOutlinedPillButton
+import com.example.ui.components.ZestPillButton
+import com.example.ui.components.ZestStatusBadge
+import com.example.ui.components.responseStatusVisuals
+import com.example.ui.theme.ZestDanger
+import com.example.ui.theme.ZestDangerSoft
+import com.example.ui.theme.ZestInk
+import com.example.ui.theme.ZestInk2
+import com.example.ui.theme.ZestLine
+import com.example.ui.theme.ZestPrimary
+import com.example.ui.theme.ZestPrimarySoft
+import com.example.ui.theme.ZestSuccess
+import com.example.ui.theme.ZestSuccessSoft
+import com.example.ui.theme.ZestSurface
+import com.example.ui.theme.ZestSurface2
+
+private data class QueueDraft(
+    val investor: Investor,
+    val subject: String,
+    val body: String
+)
+
+private enum class QueueItemState { QUEUED, SENT, SKIPPED }
+
+private fun renderPersonalized(template: String, inv: Investor, project: Project): String {
+    val firstName = inv.contactName.trim().substringBefore(" ").ifEmpty { "there" }
+    val thesisHook = inv.pastInvestments.split(",").firstOrNull()?.trim()
+        ?.takeIf { it.isNotEmpty() }?.let { "your backing of $it" }
+        ?: "your focus on ${inv.industryFocus.ifEmpty { project.industryFocus.ifEmpty { "our space" } }}"
+    return template
+        .replace("{{first_name}}", firstName)
+        .replace("{{firm}}", inv.firmName)
+        .replace("{{project_name}}", project.name)
+        .replace("{{thesis_hook}}", thesisHook)
+}
+
+private fun launchSingleEmailDraft(context: Context, email: String, subject: String, body: String) {
+    val gmailIntent = Intent(Intent.ACTION_SENDTO).apply {
+        data = Uri.parse("mailto:${Uri.encode(email)}")
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+        setPackage("com.google.android.gm")
+    }
+    val openedGmail = runCatching { context.startActivity(gmailIntent) }.isSuccess
+    if (!openedGmail) {
+        val fallback = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:${Uri.encode(email)}")
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        runCatching { context.startActivity(Intent.createChooser(fallback, "Open Draft in Email App")) }
+    }
+}
+
+@Composable
+fun OutreachScreen(
+    activeProject: Project?,
+    investors: List<Investor>,
+    campaigns: List<Campaign>,
+    recipients: List<CampaignRecipient>,
+    dncEntries: List<DncEntry>,
+    preferences: FounderPreferences,
+    draftTemplateState: AsyncUiState<Pair<String, String>>,
+    preselectedInvestorIds: Set<String> = emptySet(),
+    onConsumePreselected: () -> Unit = {},
+    onGenerateTemplate: (Project, String) -> Unit,
+    onClearDraftState: () -> Unit,
+    onLaunchCampaign: (
+        projectId: String,
+        name: String,
+        subjectTemplate: String,
+        bodyTemplate: String,
+        optOutLine: String,
+        dailyCap: Long,
+        targetInvestors: List<Investor>,
+        markSent: Boolean
+    ) -> Unit,
+    onUpdateRecipient: (
+        recipient: CampaignRecipient,
+        deliveryStatus: DeliveryStatus?,
+        opened: Boolean?,
+        clicked: Boolean?,
+        responseStatus: ResponseStatus?
+    ) -> Unit,
+    onCreateProject: () -> Unit
+) {
+    val context = LocalContext.current
+    var showComposer by remember { mutableStateOf(campaigns.isEmpty()) }
+    var campaignName by remember(activeProject?.id) {
+        mutableStateOf("${activeProject?.name ?: "Raise"} Wave ${campaigns.size + 1}")
+    }
+    var subject by remember { mutableStateOf("Quick intro — {{project_name}}") }
+    var body by remember {
+        mutableStateOf(
+            "Hi {{first_name}},\n\nI noticed {{thesis_hook}} and thought {{project_name}} might be a strong fit for {{firm}}. I'm a solo founder building fast—would love to share our 6-slide deck if you're taking a look.\n\nBest,\nFounder"
+        )
+    }
+    var selectedIds by remember(investors.size) {
+        val dncEmails = dncEntries.map { it.email.lowercase() }.toSet()
+        mutableStateOf(
+            investors
+                .filter { !it.doNotContact && it.email.lowercase() !in dncEmails && safeResponseStatus(it.responseStatus) == ResponseStatus.NONE }
+                .take(preferences.dailySendLimit)
+                .map { it.id }
+                .toSet()
+        )
+    }
+    var showSendQueueSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(preselectedInvestorIds) {
+        if (preselectedInvestorIds.isNotEmpty()) {
+            selectedIds = preselectedInvestorIds
+            showComposer = true
+            onConsumePreselected()
+        }
+    }
+
+    LaunchedEffect(draftTemplateState) {
+        if (draftTemplateState is AsyncUiState.Success) {
+            subject = draftTemplateState.data.first
+            body = draftTemplateState.data.second
+            onClearDraftState()
+        }
+    }
+
+    if (activeProject == null) {
+        Column(modifier = Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
+            ZestEmptyState(
+                icon = Icons.Rounded.MarkEmailRead,
+                title = "Create a project to launch outreach",
+                description = "Set up your fundraising project to draft AI 1-to-1 email queues and track opens, clicks, and replies.",
+                actionText = "Create Project",
+                onAction = onCreateProject
+            )
+        }
+        return
+    }
+
+    val dncSet = remember(dncEntries) { dncEntries.map { it.email.lowercase() }.toSet() }
+    val eligibleCount = investors.count { it.id in selectedIds && !it.doNotContact && it.email.lowercase() !in dncSet }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ZestFilterPill("Tracking (${recipients.size})", !showComposer, { showComposer = false })
+            ZestFilterPill("1:1 Send Queue", showComposer, { showComposer = true })
+        }
+
+        if (showComposer) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    ZestCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = ZestPrimary, modifier = Modifier.size(18.dp))
+                            Text(
+                                "1-to-1 personalized Gmail drafts · ${preferences.dailySendLimit}/day cap · ${dncSet.size} DNC blocked",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestPrimary
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = campaignName,
+                            onValueChange = { campaignName = it },
+                            label = { Text("Campaign Name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = subject,
+                            onValueChange = { subject = it },
+                            label = { Text("Subject Template") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = body,
+                            onValueChange = { body = it },
+                            label = { Text("Body ({{first_name}}, {{firm}}, {{project_name}}, {{thesis_hook}})") },
+                            minLines = 5,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ZestOutlinedPillButton(
+                                text = if (draftTemplateState is AsyncUiState.Loading) "Drafting…" else "AI Draft",
+                                icon = Icons.Rounded.AutoAwesome,
+                                enabled = draftTemplateState !is AsyncUiState.Loading,
+                                onClick = { onGenerateTemplate(activeProject, "concise, warm, confident") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            ZestPillButton(
+                                text = "Open Queue ($eligibleCount)",
+                                icon = Icons.Rounded.Queue,
+                                enabled = eligibleCount > 0 && campaignName.isNotBlank(),
+                                onClick = { showSendQueueSheet = true },
+                                modifier = Modifier.weight(1.3f),
+                                testTag = "open_send_queue_btn"
+                            )
+                        }
+                        if (draftTemplateState is AsyncUiState.Error) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(draftTemplateState.message, style = MaterialTheme.typography.bodySmall, color = ZestDanger)
+                        }
+                        if (draftTemplateState is AsyncUiState.Loading) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                CircularProgressIndicator(color = ZestPrimary, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text("Generating personalized template with Gemini…", style = MaterialTheme.typography.labelSmall, color = ZestInk2)
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Select Recipients (${investors.size})", style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                selectedIds = investors.filter { !it.doNotContact && it.email.lowercase() !in dncSet }
+                                    .take(preferences.dailySendLimit).map { it.id }.toSet()
+                            }) { Text("Select Eligible") }
+                            TextButton(onClick = { selectedIds = emptySet() }) { Text("Clear") }
+                        }
+                    }
+                }
+
+                if (investors.isEmpty()) {
+                    item {
+                        ZestEmptyState(
+                            icon = Icons.Rounded.Email,
+                            title = "No investors in pipeline yet",
+                            description = "Add investors via AI Match, manual entry, or CSV import before launching outreach."
+                        )
+                    }
+                } else {
+                    items(investors, key = { it.id }) { inv ->
+                        val isBlocked = inv.doNotContact || inv.email.lowercase() in dncSet
+                        val checked = inv.id in selectedIds && !isBlocked
+                        ZestCard(
+                            onClick = if (!isBlocked) {
+                                {
+                                    selectedIds = if (checked) selectedIds - inv.id else selectedIds + inv.id
+                                }
+                            } else null,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    enabled = !isBlocked,
+                                    onCheckedChange = { on ->
+                                        selectedIds = if (on) selectedIds + inv.id else selectedIds - inv.id
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(inv.firmName, style = MaterialTheme.typography.titleSmall, color = ZestInk)
+                                    Text(
+                                        "${inv.contactName.ifEmpty { "Partner" }} · ${inv.email.ifEmpty { "No email yet" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ZestInk2,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isBlocked) {
+                                    ZestStatusBadge("DNC", ZestDangerSoft, ZestDanger)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (recipients.isEmpty()) {
+                    item {
+                        ZestEmptyState(
+                            icon = Icons.Rounded.MarkEmailRead,
+                            title = "No tracked sends yet",
+                            description = "Prepare a 1-to-1 personalized send queue to track open rates, click-through rates, bounces, and response sentiments per investor.",
+                            actionText = "Open Send Queue",
+                            onAction = { showComposer = true }
+                        )
+                    }
+                } else {
+                    items(campaigns.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }, key = { it.id }) { camp ->
+                        val campRecs = recipients.filter { it.campaignId == camp.id }
+                        val delivered = campRecs.count { safeDeliveryStatus(it.deliveryStatus) != DeliveryStatus.BOUNCED && safeDeliveryStatus(it.deliveryStatus) != DeliveryStatus.DRAFT }
+                        val opened = campRecs.count { it.opened }
+                        val clicked = campRecs.count { it.clicked }
+                        val replied = campRecs.count { it.replied }
+                        ZestCard {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(camp.name, style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                                    Text("${campRecs.size} recipients · ${camp.status}", style = MaterialTheme.typography.labelSmall, color = ZestInk2)
+                                }
+                                ZestStatusBadge("Open $opened/$delivered", ZestPrimarySoft, ZestPrimary)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Clicked $clicked/$delivered · Replied $replied/$delivered",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestInk2
+                            )
+                        }
+                    }
+
+                    item {
+                        Text("Recipient Events (Tap to log Open / Click / Reply)", style = MaterialTheme.typography.titleSmall, color = ZestInk)
+                    }
+
+                    items(recipients.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }, key = { it.id }) { r ->
+                        val (rLabel, rBg, rFg) = responseStatusVisuals(safeResponseStatus(r.responseStatus))
+                        ZestCard(contentPadding = PaddingValues(14.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(r.firmName, style = MaterialTheme.typography.titleSmall, color = ZestInk)
+                                    Text("${r.investorName} · ${r.email.ifEmpty { "no email" }}", style = MaterialTheme.typography.labelSmall, color = ZestInk2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                ZestStatusBadge(rLabel, rBg, rFg)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(r.renderedSubject, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = ZestInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            HorizontalDivider(color = ZestLine.copy(alpha = 0.6f), modifier = Modifier.padding(vertical = 8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ZestFilterPill(
+                                    label = if (r.opened) "Opened ✓" else "Opened",
+                                    selected = r.opened,
+                                    onClick = { onUpdateRecipient(r, null, !r.opened, null, null) }
+                                )
+                                ZestFilterPill(
+                                    label = if (r.clicked) "Clicked ✓" else "Clicked",
+                                    selected = r.clicked,
+                                    onClick = { onUpdateRecipient(r, null, null, !r.clicked, null) }
+                                )
+                                ZestFilterPill(
+                                    label = "Positive",
+                                    selected = safeResponseStatus(r.responseStatus) == ResponseStatus.POSITIVE,
+                                    onClick = { onUpdateRecipient(r, null, null, null, ResponseStatus.POSITIVE) }
+                                )
+                                ZestFilterPill(
+                                    label = "Question",
+                                    selected = safeResponseStatus(r.responseStatus) == ResponseStatus.QUESTION,
+                                    onClick = { onUpdateRecipient(r, null, null, null, ResponseStatus.QUESTION) }
+                                )
+                                ZestFilterPill(
+                                    label = "Pass",
+                                    selected = safeResponseStatus(r.responseStatus) == ResponseStatus.PASS,
+                                    onClick = { onUpdateRecipient(r, null, null, null, ResponseStatus.PASS) }
+                                )
+                                ZestFilterPill(
+                                    label = "Bounce",
+                                    selected = safeDeliveryStatus(r.deliveryStatus) == DeliveryStatus.BOUNCED,
+                                    onClick = { onUpdateRecipient(r, DeliveryStatus.BOUNCED, null, null, ResponseStatus.BOUNCED) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSendQueueSheet) {
+        val targets = investors
+            .filter { it.id in selectedIds && !it.doNotContact && it.email.lowercase() !in dncSet }
+            .take(preferences.dailySendLimit)
+        val queueDrafts = remember(targets, subject, body, activeProject, preferences.defaultOptOutLine) {
+            targets.map { inv ->
+                val renderedSubj = renderPersonalized(subject, inv, activeProject)
+                val renderedBodyBase = renderPersonalized(body, inv, activeProject)
+                val fullBody = if (preferences.defaultOptOutLine.isNotBlank()) {
+                    "$renderedBodyBase\n\n—\n${preferences.defaultOptOutLine}"
+                } else renderedBodyBase
+                QueueDraft(inv, renderedSubj, fullBody)
+            }
+        }
+        PersonalizedSendQueueSheet(
+            campaignName = campaignName,
+            drafts = queueDrafts,
+            onFinish = { sentInvestors, markAsSent ->
+                showSendQueueSheet = false
+                if (sentInvestors.isNotEmpty()) {
+                    onLaunchCampaign(
+                        activeProject.id,
+                        campaignName,
+                        subject,
+                        body,
+                        preferences.defaultOptOutLine,
+                        preferences.dailySendLimit.toLong(),
+                        sentInvestors,
+                        markAsSent
+                    )
+                    showComposer = false
+                }
+            },
+            onDismiss = { showSendQueueSheet = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PersonalizedSendQueueSheet(
+    campaignName: String,
+    drafts: List<QueueDraft>,
+    onFinish: (List<Investor>, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val itemStates = remember(drafts) {
+        mutableStateMapOf<String, QueueItemState>().apply {
+            drafts.forEach { put(it.investor.id, QueueItemState.QUEUED) }
+        }
+    }
+    var expandedId by remember { mutableStateOf(drafts.firstOrNull()?.investor?.id) }
+
+    val sentCount = itemStates.values.count { it == QueueItemState.SENT }
+    val skippedCount = itemStates.values.count { it == QueueItemState.SKIPPED }
+    val total = drafts.size.coerceAtLeast(1)
+    val nextDraft = drafts.firstOrNull { itemStates[it.investor.id] == QueueItemState.QUEUED }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = ZestSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "1:1 Gmail Send Queue",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ZestInk
+                )
+                Text(
+                    text = "$campaignName · $sentCount sent, $skippedCount skipped of ${drafts.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZestInk2
+                )
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { (sentCount + skippedCount).toFloat() / total.toFloat() },
+                    color = ZestPrimary,
+                    trackColor = ZestPrimarySoft,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50))
+                )
+            }
+
+            if (nextDraft != null) {
+                ZestPillButton(
+                    text = "Open Next in Gmail (${nextDraft.investor.contactName.ifBlank { nextDraft.investor.firmName }})",
+                    icon = Icons.AutoMirrored.Rounded.Send,
+                    onClick = {
+                        launchSingleEmailDraft(context, nextDraft.investor.email, nextDraft.subject, nextDraft.body)
+                        itemStates[nextDraft.investor.id] = QueueItemState.SENT
+                        expandedId = drafts.firstOrNull { itemStates[it.investor.id] == QueueItemState.QUEUED }?.investor?.id
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "send_queue_next_gmail_btn"
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                drafts.forEach { d ->
+                    val st = itemStates[d.investor.id] ?: QueueItemState.QUEUED
+                    val expanded = expandedId == d.investor.id
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = when (st) {
+                            QueueItemState.SENT -> ZestSuccessSoft.copy(alpha = 0.7f)
+                            QueueItemState.SKIPPED -> ZestSurface2.copy(alpha = 0.7f)
+                            QueueItemState.QUEUED -> ZestSurface
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (st == QueueItemState.SENT) ZestSuccess.copy(alpha = 0.4f) else ZestLine
+                        ),
+                        onClick = { expandedId = if (expanded) null else d.investor.id },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${d.investor.contactName.ifBlank { "Partner" }} · ${d.investor.firmName}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ZestInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = d.investor.email.ifBlank { "No email on file" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ZestInk2
+                                    )
+                                }
+                                if (st == QueueItemState.SENT) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Sent", tint = ZestSuccess, modifier = Modifier.size(20.dp))
+                                } else {
+                                    ZestStatusBadge(
+                                        label = if (st == QueueItemState.SKIPPED) "Skipped" else "Queued",
+                                        bgColor = ZestPrimarySoft,
+                                        fgColor = ZestPrimary
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Subj: ${d.subject}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = ZestInk,
+                                maxLines = if (expanded) 2 else 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (expanded) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = ZestSurface2,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = d.body,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ZestInk2,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        launchSingleEmailDraft(context, d.investor.email, d.subject, d.body)
+                                        itemStates[d.investor.id] = QueueItemState.SENT
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, ZestLine),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Gmail Draft")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("PitchFlow Email", "Subject: ${d.subject}\n\n${d.body}"))
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, ZestLine),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Copy")
+                                }
+                                ZestFilterPill(
+                                    label = if (st == QueueItemState.SENT) "Sent ✓" else "Mark Sent",
+                                    selected = st == QueueItemState.SENT,
+                                    onClick = {
+                                        itemStates[d.investor.id] = if (st == QueueItemState.SENT) QueueItemState.QUEUED else QueueItemState.SENT
+                                    }
+                                )
+                                ZestFilterPill(
+                                    label = "Skip",
+                                    selected = st == QueueItemState.SKIPPED,
+                                    onClick = {
+                                        itemStates[d.investor.id] = if (st == QueueItemState.SKIPPED) QueueItemState.QUEUED else QueueItemState.SKIPPED
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                ZestOutlinedPillButton(
+                    text = "Save as Draft",
+                    onClick = {
+                        val nonSkipped = drafts.filter { itemStates[it.investor.id] != QueueItemState.SKIPPED }.map { it.investor }
+                        onFinish(nonSkipped, false)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                ZestPillButton(
+                    text = if (sentCount > 0) "Finish ($sentCount Sent)" else "Log All Sent",
+                    onClick = {
+                        val toLog = if (sentCount > 0) {
+                            drafts.filter { itemStates[it.investor.id] == QueueItemState.SENT }.map { it.investor }
+                        } else {
+                            drafts.filter { itemStates[it.investor.id] != QueueItemState.SKIPPED }.map { it.investor }
+                        }
+                        onFinish(toLog, true)
+                    },
+                    modifier = Modifier.weight(1.2f),
+                    testTag = "finish_send_queue_btn"
+                )
+            }
+        }
+    }
+}
