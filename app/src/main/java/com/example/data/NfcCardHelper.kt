@@ -33,6 +33,28 @@ data class ScannedContact(
 
 object NfcCardHelper {
 
+    /**
+     * Makes the selected card available to Android Host Card Emulation. Call only after the
+     * user explicitly chooses "Tap to share"; the HCE service also requires device unlock.
+     */
+    fun publishForHostCardEmulation(
+        context: Context,
+        profile: FounderProfile,
+        cardMode: ShareCardMode
+    ) {
+        context.getSharedPreferences(PitchFlowHostApduService.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PitchFlowHostApduService.KEY_VCARD, buildCardVCard(profile, cardMode))
+            .apply()
+    }
+
+    fun clearHostCardEmulationPayload(context: Context) {
+        context.getSharedPreferences(PitchFlowHostApduService.PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(PitchFlowHostApduService.KEY_VCARD)
+            .apply()
+    }
+
     fun checkAvailability(context: Context): NfcAvailability {
         val adapter = NfcAdapter.getDefaultAdapter(context) ?: return NfcAvailability.NOT_SUPPORTED
         return if (adapter.isEnabled) NfcAvailability.AVAILABLE_ENABLED else NfcAvailability.AVAILABLE_DISABLED
