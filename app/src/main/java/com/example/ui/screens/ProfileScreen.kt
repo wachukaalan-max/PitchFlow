@@ -236,6 +236,14 @@ fun ProfileScreen(
         }
     }
 
+    // Publish only the card explicitly selected for phone-to-phone sharing.
+    DisposableEffect(modeIndex, profile, activeCardMode, availability, hceSupported) {
+        if (modeIndex == 2 && availability == NfcAvailability.AVAILABLE_ENABLED && hceSupported && profile.nfcChipEnabled) {
+            NfcCardHelper.publishForHostCardEmulation(context, profile, activeCardMode)
+        }
+        onDispose { NfcCardHelper.clearHostCardEmulationPayload(context) }
+    }
+
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingCropTarget by remember { mutableStateOf<String?>(null) } // "founder_avatar" | "company_logo"
     var savingCroppedImage by remember { mutableStateOf(false) }
@@ -1629,6 +1637,7 @@ private fun NfcStudioSheet(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val availability = remember(context) { NfcCardHelper.checkAvailability(context) }
+    val hceSupported = remember(context) { NfcCardHelper.supportsHostCardEmulation(context) }
 
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Write tag, 1 = Read / Scan
     val cardLabel = if (activeCardMode == ShareCardMode.BUSINESS) "Business Card" else "Personal Card"
@@ -1642,7 +1651,7 @@ private fun NfcStudioSheet(
     DisposableEffect(readerActive, modeIndex, profile, activeCardMode) {
         val adapter = if (readerActive) NfcAdapter.getDefaultAdapter(context) else null
         val targetActivity = activity
-        if (adapter != null && targetActivity != null) {
+        if (adapter != null && targetActivity != null && modeIndex != 2) {
             val callback = NfcAdapter.ReaderCallback { tag ->
                 if (modeIndex == 0) {
                     val msg = NfcCardHelper.buildNdefMessage(profile, activeCardMode)
@@ -1821,8 +1830,8 @@ private fun NfcStudioSheet(
                                 statusError = false
                                 statusText = "Ready to write your vCard + deck link. Tap a blank/writable NFC tag."
                             },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2)
-                        ) { Text("Write My Card") }
+                            shape = SegmentedButtonDefaults.itemShape(0, 3)
+                        ) { Text("Write Tag") }
                         SegmentedButton(
                             selected = modeIndex == 1,
                             onClick = {
@@ -1831,8 +1840,64 @@ private fun NfcStudioSheet(
                                 statusError = false
                                 statusText = "Ready to read. Tap an investor's NFC business card."
                             },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2)
+                            shape = SegmentedButtonDefaults.itemShape(1, 3)
                         ) { Text("Scan Card") }
+                        SegmentedButton(
+                            selected = modeIndex == 2,
+                            onClick = {
+                                modeIndex = 2
+                                scannedContact = null
+                                statusError = false
+                                writeSuccess = false
+                                statusText = "Phone-to-phone sharing is armed. Hold this phone near another NFC reader."
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(2, 3)
+                        ) { Text("Tap to Share") }
+                    }
+
+                    if (modeIndex == 2) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = ZestPrimarySoft,
+                            border = BorderStroke(1.dp, ZestPrimary.copy(alpha = 0.22f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Phone-to-phone card sharing",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ZestInk
+                                )
+                                Text(
+                                    text = when {
+                                        !hceSupported -> "This phone does not advertise Host Card Emulation support. Use QR Code, vCard, or Share Sheet to exchange the card."
+                                        availability != NfcAvailability.AVAILABLE_ENABLED -> "Turn on NFC in Android settings, then return here. The card payload is only published during this sharing session."
+                                        !profile.nfcChipEnabled -> "Enable NFC card sharing above to publish this card. The payload is cleared when you leave this screen."
+                                        else -> "Your selected card is available through Android Host Card Emulation while this sheet is open. Keep the screen unlocked and tap the back of this phone to a compatible NFC reader."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZestInk2
+                                )
+                                if (profile.nfcChipEnabled && hceSupported && availability == NfcAvailability.AVAILABLE_ENABLED) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ZestSuccess)
+                                        Text("HCE sharing armed for this session", color = ZestSuccess, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                Text(
+                                    "While armed, a compatible nearby reader can read the card details. Close this sheet to stop sharing; use QR Code or vCard if the other phone cannot read HCE.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ZestInk2
+                                )
+                            }
+                        }
                     }
 
                     Surface(

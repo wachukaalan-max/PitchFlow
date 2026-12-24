@@ -5,6 +5,7 @@ import android.content.Context
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
 import android.nfc.NfcAdapter
+import android.content.pm.PackageManager
 import android.nfc.Tag
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
@@ -45,6 +46,7 @@ object NfcCardHelper {
         context.getSharedPreferences(PitchFlowHostApduService.PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(PitchFlowHostApduService.KEY_VCARD, buildCardVCard(profile, cardMode))
+            .putLong(PitchFlowHostApduService.KEY_EXPIRES_AT, System.currentTimeMillis() + 5 * 60 * 1000L)
             .apply()
     }
 
@@ -52,8 +54,12 @@ object NfcCardHelper {
         context.getSharedPreferences(PitchFlowHostApduService.PREFS, Context.MODE_PRIVATE)
             .edit()
             .remove(PitchFlowHostApduService.KEY_VCARD)
+            .remove(PitchFlowHostApduService.KEY_EXPIRES_AT)
             .apply()
     }
+
+    fun supportsHostCardEmulation(context: Context): Boolean =
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
 
     fun checkAvailability(context: Context): NfcAvailability {
         val adapter = NfcAdapter.getDefaultAdapter(context) ?: return NfcAvailability.NOT_SUPPORTED

@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
 import com.example.data.CardAssetHelper
 import com.example.data.CardDesignCatalog
 import com.example.data.CardDesignSpec
@@ -121,6 +123,7 @@ fun DualSlidableCardsPager(
 ) {
     val activeMode = if (pagerState.currentPage == 0) ShareCardMode.PERSONAL else ShareCardMode.BUSINESS
     var showShareGlassPopover by remember { mutableStateOf(false) }
+    val pagerScope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
         onActiveCardChanged(activeMode)
@@ -149,6 +152,9 @@ fun DualSlidableCardsPager(
                 ).forEach { (idx, pair) ->
                     val selected = pagerState.currentPage == idx
                     Surface(
+                        modifier = Modifier.clickable {
+                            pagerScope.launch { pagerState.animateScrollToPage(idx) }
+                        },
                         shape = RoundedCornerShape(50),
                         color = if (selected) ZestPrimary.copy(alpha = 0.14f) else Color.Transparent,
                         border = BorderStroke(

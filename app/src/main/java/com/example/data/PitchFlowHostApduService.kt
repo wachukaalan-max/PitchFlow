@@ -2,7 +2,6 @@ package com.example.data
 
 import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
-import java.nio.ByteBuffer
 
 /**
  * NFC Forum Type 4 Tag emulation. Exposes a user-approved NDEF vCard through ISO-DEP.
@@ -22,7 +21,9 @@ class PitchFlowHostApduService : HostApduService() {
 
         return when (ins) {
             INS_SELECT -> {
-                val data = commandApdu.copyOfRange(5.coerceAtMost(commandApdu.size), commandApdu.size)
+                val lc = if (commandApdu.size >= 5) commandApdu[4].toInt() and 0xFF else 0
+                if (commandApdu.size < 5 + lc) return SW_WRONG_LENGTH
+                val data = commandApdu.copyOfRange(5, 5 + lc)
                 if (p1 == 0x04 && data.contentEquals(NDEF_APPLICATION_AID)) {
                     applicationSelected = true
                     selectedFile = FILE_NONE
@@ -33,6 +34,7 @@ class PitchFlowHostApduService : HostApduService() {
                 } else SW_FILE_NOT_FOUND
             }
             INS_READ_BINARY -> {
+                if (commandApdu.size < 5) return SW_WRONG_LENGTH
                 if (!applicationSelected || selectedFile == FILE_NONE) return SW_CONDITIONS_NOT_SATISFIED
                 val offset = (p1 shl 8) or p2
                 val data = if (selectedFile == FILE_CC) CC_FILE else ndefFile()
@@ -51,8 +53,13 @@ class PitchFlowHostApduService : HostApduService() {
     }
 
     private fun ndefFile(): ByteArray {
-        val vcard = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_VCARD, null)
-            ?: return byteArrayOf(0, 0)
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
+        if (expiresAt == 0L || System.currentTimeMillis() > expiresAt) {
+            prefs.edit().remove(KEY_VCARD).remove(KEY_EXPIRES_AT).apply()
+            return byteArrayOf(0, 0)
+        }
+        val vcard = prefs.getString(KEY_VCARD, null) ?: return byteArrayOf(0, 0)
         val ndef = android.nfc.NdefMessage(
             arrayOf(android.nfc.NdefRecord.createMime("text/vcard", vcard.toByteArray(Charsets.UTF_8)))
         ).toByteArray()
@@ -63,6 +70,7 @@ class PitchFlowHostApduService : HostApduService() {
     companion object {
         const val PREFS = "pitchflow_nfc_hce"
         const val KEY_VCARD = "active_vcard"
+        const val KEY_EXPIRES_AT = "active_vcard_expires_at"
         private const val FILE_NONE = -1
         private const val FILE_CC = 0xE103
         private const val FILE_NDEF = 0xE104
@@ -71,7 +79,7 @@ class PitchFlowHostApduService : HostApduService() {
         private val NDEF_APPLICATION_AID = byteArrayOf(0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01)
         private val CC_FILE = byteArrayOf(
             0x00, 0x0F, 0x20, 0x00, 0x3B, 0x00, 0x34, 0x04, 0x06,
-            0xE1.toByte(), 0x04, 0x00, 0xFF.toByte(), 0x00, 0x00
+            0xE1.toByte(), 0x04, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0xFF.toByte()
         )
         private val SW_OK = byteArrayOf(0x90.toByte(), 0x00)
         private val SW_WRONG_LENGTH = byteArrayOf(0x67, 0x00)

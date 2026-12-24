@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -897,7 +898,12 @@ private fun PitchFlowWorkspace(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (currentTab) {
+                    AnimatedContent(
+                        targetState = currentTab,
+                        label = "main_tab_transition",
+                        modifier = Modifier.fillMaxSize().testTag("main_tab_content")
+                    ) { tab ->
+                    when (tab) {
                         MainTab.OVERVIEW -> OverviewScreen(
                             analytics = analytics,
                             activeProject = activeProject,
@@ -1084,6 +1090,7 @@ private fun PitchFlowWorkspace(
                                 vm.deleteAllData { signOutUser(credentialManager, scope) }
                             }
                         )
+                    }
                     }
                 }
             }

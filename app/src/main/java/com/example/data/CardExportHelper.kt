@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.novyra.R
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -14,7 +16,6 @@ import android.net.Uri
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
-import com.example.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
