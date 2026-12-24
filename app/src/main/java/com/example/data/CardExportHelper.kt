@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.novyra.R
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
