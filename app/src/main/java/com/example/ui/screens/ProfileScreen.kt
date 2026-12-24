@@ -237,8 +237,8 @@ fun ProfileScreen(
     }
 
     // Publish only the card explicitly selected for phone-to-phone sharing.
-    DisposableEffect(modeIndex, profile, activeCardMode, availability) {
-        if (modeIndex == 2 && availability == NfcAvailability.AVAILABLE_ENABLED && profile.nfcChipEnabled) {
+    DisposableEffect(modeIndex, profile, activeCardMode, availability, hceSupported) {
+        if (modeIndex == 2 && availability == NfcAvailability.AVAILABLE_ENABLED && hceSupported && profile.nfcChipEnabled) {
             NfcCardHelper.publishForHostCardEmulation(context, profile, activeCardMode)
         }
         onDispose { NfcCardHelper.clearHostCardEmulationPayload(context) }
@@ -1637,6 +1637,7 @@ private fun NfcStudioSheet(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val availability = remember(context) { NfcCardHelper.checkAvailability(context) }
+    val hceSupported = remember(context) { NfcCardHelper.supportsHostCardEmulation(context) }
 
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Write tag, 1 = Read / Scan
     val cardLabel = if (activeCardMode == ShareCardMode.BUSINESS) "Business Card" else "Personal Card"
@@ -1872,15 +1873,16 @@ private fun NfcStudioSheet(
                                     color = ZestInk
                                 )
                                 Text(
-                                    text = if (profile.nfcChipEnabled) {
-                                        "Your selected card is available through Android Host Card Emulation while this sheet is open. Keep the screen unlocked and tap the back of this phone to a compatible NFC reader."
-                                    } else {
-                                        "Enable NFC card sharing above to publish this card. The payload is cleared when you leave this screen."
+                                    text = when {
+                                        !hceSupported -> "This phone does not advertise Host Card Emulation support. Use QR Code, vCard, or Share Sheet to exchange the card."
+                                        availability != NfcAvailability.AVAILABLE_ENABLED -> "Turn on NFC in Android settings, then return here. The card payload is only published during this sharing session."
+                                        !profile.nfcChipEnabled -> "Enable NFC card sharing above to publish this card. The payload is cleared when you leave this screen."
+                                        else -> "Your selected card is available through Android Host Card Emulation while this sheet is open. Keep the screen unlocked and tap the back of this phone to a compatible NFC reader."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ZestInk2
                                 )
-                                if (profile.nfcChipEnabled) {
+                                if (profile.nfcChipEnabled && hceSupported && availability == NfcAvailability.AVAILABLE_ENABLED) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
