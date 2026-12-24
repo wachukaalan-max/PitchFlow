@@ -26,14 +26,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Queue
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +75,7 @@ import com.example.data.CampaignRecipient
 import com.example.data.DeliveryStatus
 import com.example.data.DncEntry
 import com.example.data.FounderPreferences
+import com.example.data.GmailMessageRecord
 import com.example.data.Investor
 import com.example.data.Project
 import com.example.data.ResponseStatus
@@ -101,6 +107,7 @@ private data class QueueDraft(
 )
 
 private enum class QueueItemState { QUEUED, SENT, SKIPPED }
+private enum class OutreachSubTab { TRACKING, SEND_QUEUE, LIVE_GMAIL }
 
 private fun renderPersonalized(template: String, inv: Investor, project: Project): String {
     val firstName = inv.contactName.trim().substringBefore(" ").ifEmpty { "there" }
@@ -132,6 +139,7 @@ private fun launchSingleEmailDraft(context: Context, email: String, subject: Str
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun OutreachScreen(
     activeProject: Project?,
@@ -139,12 +147,21 @@ fun OutreachScreen(
     campaigns: List<Campaign>,
     recipients: List<CampaignRecipient>,
     dncEntries: List<DncEntry>,
+    gmailMessages: List<GmailMessageRecord> = emptyList(),
+    gmailSyncing: Boolean = false,
+    gmailDraftReplyState: AsyncUiState<Pair<String, String>> = AsyncUiState.Idle,
     preferences: FounderPreferences,
     draftTemplateState: AsyncUiState<Pair<String, String>>,
     preselectedInvestorIds: Set<String> = emptySet(),
     onConsumePreselected: () -> Unit = {},
     onGenerateTemplate: (Project, String) -> Unit,
     onClearDraftState: () -> Unit,
+    onConnectGmailToken: (String) -> Unit = {},
+    onSyncGmail: () -> Unit = {},
+    onDisconnectGmail: () -> Unit = {},
+    onDraftGmailReply: (GmailMessageRecord) -> Unit = {},
+    onClearGmailReplyState: () -> Unit = {},
+    onSendGmailEmail: (to: String, subject: String, body: String, threadId: String) -> Unit = { _, _, _, _ -> },
     onLaunchCampaign: (
         projectId: String,
         name: String,
@@ -165,7 +182,9 @@ fun OutreachScreen(
     onCreateProject: () -> Unit
 ) {
     val context = LocalContext.current
-    var showComposer by remember { mutableStateOf(campaigns.isEmpty()) }
+    var activeTab by remember { mutableStateOf(if (campaigns.isEmpty()) OutreachSubTab.SEND_QUEUE else OutreachSubTab.TRACKING) }
+    var showConnectGmailDialog by remember { mutableStateOf(false) }
+    var replyTargetMessage by remember { mutableStateOf<GmailMessageRecord?>(null) }
     var campaignName by remember(activeProject?.id) {
         mutableStateOf("${activeProject?.name ?: "Raise"} Wave ${campaigns.size + 1}")
     }
@@ -190,7 +209,7 @@ fun OutreachScreen(
     LaunchedEffect(preselectedInvestorIds) {
         if (preselectedInvestorIds.isNotEmpty()) {
             selectedIds = preselectedInvestorIds
-            showComposer = true
+            activeTab = OutreachSubTab.SEND_QUEUE
             onConsumePreselected()
         }
     }
@@ -223,14 +242,165 @@ fun OutreachScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ZestFilterPill("Tracking (${recipients.size})", !showComposer, { showComposer = false })
-            ZestFilterPill("1:1 Send Queue", showComposer, { showComposer = true })
+            ZestFilterPill("Tracking (${recipients.size})", activeTab == OutreachSubTab.TRACKING, { activeTab = OutreachSubTab.TRACKING })
+            ZestFilterPill("1:1 Send Queue", activeTab == OutreachSubTab.SEND_QUEUE, { activeTab = OutreachSubTab.SEND_QUEUE })
+            ZestFilterPill(
+                label = "Live Gmail (${gmailMessages.size})",
+                selected = activeTab == OutreachSubTab.LIVE_GMAIL,
+                onClick = { activeTab = OutreachSubTab.LIVE_GMAIL },
+                testTag = "outreach_live_gmail_tab"
+            )
         }
 
-        if (showComposer) {
+        if (activeTab == OutreachSubTab.LIVE_GMAIL) {
+            val isConnected = preferences.gmailAccessToken.isNotBlank()
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    ZestCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isConnected) "Gmail Connected" else "Connect Live Gmail Inbox",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ZestInk
+                                )
+                                Text(
+                                    text = if (isConnected) preferences.gmailConnectedEmail.ifBlank { "OAuth active · AI tracking enabled" }
+                                    else "Link Gmail OAuth to track replies live & let AI Autopilot score threads.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZestInk2
+                                )
+                            }
+                            if (isConnected) {
+                                ZestStatusBadge("LIVE", ZestSuccessSoft, ZestSuccess)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        if (isConnected) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ZestPillButton(
+                                    text = if (gmailSyncing) "Syncing…" else "Sync Inbox",
+                                    icon = Icons.Rounded.Refresh,
+                                    enabled = !gmailSyncing,
+                                    onClick = onSyncGmail,
+                                    modifier = Modifier.weight(1.2f),
+                                    testTag = "gmail_sync_now_btn"
+                                )
+                                ZestOutlinedPillButton(
+                                    text = "Disconnect",
+                                    icon = Icons.Rounded.LinkOff,
+                                    onClick = onDisconnectGmail,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            ZestPillButton(
+                                text = "Connect Gmail OAuth",
+                                icon = Icons.Rounded.Email,
+                                onClick = { showConnectGmailDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                testTag = "connect_gmail_oauth_btn"
+                            )
+                        }
+                    }
+                }
+
+                if (gmailMessages.isEmpty()) {
+                    item {
+                        ZestEmptyState(
+                            icon = Icons.Rounded.Email,
+                            title = if (isConnected) "No synced messages yet" else "Your live inbox appears here",
+                            description = if (isConnected) "Tap Sync Inbox to pull your latest Gmail threads and match investor replies."
+                            else "Connect Gmail OAuth above so both you and PitchFlow AI can track replies live."
+                        )
+                    }
+                } else {
+                    items(gmailMessages.sortedByDescending { it.receivedAtMs }, key = { it.id }) { msg ->
+                        val sentimentColor = when (msg.sentimentTag) {
+                            "POSITIVE" -> ZestSuccessSoft to ZestSuccess
+                            "PASS" -> ZestDangerSoft to ZestDanger
+                            "QUESTION" -> ZestPrimarySoft to ZestPrimary
+                            else -> ZestSurface2 to ZestInk2
+                        }
+                        ZestCard(
+                            onClick = {
+                                replyTargetMessage = msg
+                                onDraftGmailReply(msg)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (msg.direction == "OUTBOUND") "To: ${msg.toEmail}" else msg.fromName.ifBlank { msg.fromEmail },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (msg.unread) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = ZestInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = msg.subject,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ZestInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                ZestStatusBadge(msg.sentimentTag, sentimentColor.first, sentimentColor.second)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = msg.snippet,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ZestInk2,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (msg.matchedInvestorName.isNotBlank()) {
+                                    ZestStatusBadge("Investor: ${msg.matchedInvestorName}", ZestPrimarySoft, ZestPrimary)
+                                } else {
+                                    Text(msg.direction, style = MaterialTheme.typography.labelSmall, color = ZestInk2)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        replyTargetMessage = msg
+                                        onDraftGmailReply(msg)
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.Reply, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("AI Reply")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (activeTab == OutreachSubTab.SEND_QUEUE) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 148.dp),
@@ -241,7 +411,10 @@ fun OutreachScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Rounded.Shield, contentDescription = null, tint = ZestPrimary, modifier = Modifier.size(18.dp))
                             Text(
-                                "1-to-1 personalized Gmail drafts · ${preferences.dailySendLimit}/day cap · ${dncSet.size} DNC blocked",
+                                buildString {
+                                    append("1:1 Gmail drafts · ${preferences.dailySendLimit}/day cap · ${dncSet.size} DNC")
+                                    if (activeProject.attachedFileNames.isNotBlank()) append(" · Uses project files")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ZestPrimary
                             )
@@ -384,7 +557,7 @@ fun OutreachScreen(
                             title = "No tracked sends yet",
                             description = "Prepare a 1-to-1 personalized send queue to track open rates, click-through rates, bounces, and response sentiments per investor.",
                             actionText = "Open Send Queue",
-                            onAction = { showComposer = true }
+                            onAction = { activeTab = OutreachSubTab.SEND_QUEUE }
                         )
                     }
                 } else {
@@ -500,11 +673,110 @@ fun OutreachScreen(
                         sentInvestors,
                         markAsSent
                     )
-                    showComposer = false
+                    activeTab = OutreachSubTab.TRACKING
                 }
             },
             onDismiss = { showSendQueueSheet = false }
         )
+    }
+
+    if (showConnectGmailDialog) {
+        var tokenInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showConnectGmailDialog = false },
+            title = { Text("Connect Gmail OAuth") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Paste your Gmail OAuth 2.0 access token (scopes: gmail.readonly, gmail.send, gmail.modify) to enable live inbox sync and AI-drafted sending inside PitchFlow.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text("OAuth Access Token (ya29.…)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("gmail_token_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onConnectGmailToken(tokenInput)
+                        showConnectGmailDialog = false
+                    },
+                    enabled = tokenInput.isNotBlank(),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Connect & Sync") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConnectGmailDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    replyTargetMessage?.let { msg ->
+        var subjDraft by remember(msg.id) { mutableStateOf("Re: ${msg.subject.removePrefix("Re: ").trim()}") }
+        var bodyDraft by remember(msg.id) { mutableStateOf("") }
+        LaunchedEffect(gmailDraftReplyState) {
+            if (gmailDraftReplyState is AsyncUiState.Success) {
+                subjDraft = gmailDraftReplyState.data.first
+                bodyDraft = gmailDraftReplyState.data.second
+            }
+        }
+        ModalBottomSheet(
+            onDismissRequest = {
+                replyTargetMessage = null
+                onClearGmailReplyState()
+            },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = ZestSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("AI Reply to ${msg.fromName.ifBlank { msg.fromEmail }}", style = MaterialTheme.typography.titleLarge, color = ZestInk)
+                Text("Original: ${msg.snippet}", style = MaterialTheme.typography.bodySmall, color = ZestInk2, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (gmailDraftReplyState is AsyncUiState.Loading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Drafting convincing reply from project docs…", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                OutlinedTextField(subjDraft, { subjDraft = it }, label = { Text("Subject") }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(bodyDraft, { bodyDraft = it }, label = { Text("Reply Body") }, minLines = 5, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ZestOutlinedPillButton(
+                        text = "Open Gmail",
+                        onClick = {
+                            launchSingleEmailDraft(context, msg.fromEmail, subjDraft, bodyDraft)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ZestPillButton(
+                        text = "Send Live",
+                        icon = Icons.AutoMirrored.Rounded.Send,
+                        enabled = bodyDraft.isNotBlank() && preferences.gmailAccessToken.isNotBlank(),
+                        onClick = {
+                            onSendGmailEmail(msg.fromEmail, subjDraft, bodyDraft, msg.gmailThreadId)
+                            replyTargetMessage = null
+                            onClearGmailReplyState()
+                        },
+                        modifier = Modifier.weight(1.2f)
+                    )
+                }
+            }
+        }
     }
 }
 

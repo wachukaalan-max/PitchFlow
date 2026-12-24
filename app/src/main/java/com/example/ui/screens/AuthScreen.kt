@@ -25,16 +25,11 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.ShowChart
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.example.ui.theme.ZestLine
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +67,6 @@ import com.example.ui.theme.ZestTertiary
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
-    onEnterDemoMode: () -> Unit,
     allowAutoSignIn: Boolean = true
 ) {
     val context = LocalContext.current
@@ -218,31 +212,8 @@ fun AuthScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onEnterDemoMode,
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, ZestLine),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("demo_account_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Explore,
-                    contentDescription = null,
-                    tint = ZestPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Try Demo Account",
-                    color = ZestInk,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Spacer(Modifier.height(10.dp))
             Text(
-                text = "Sign in with Google for synced cloud data, or explore the demo account locally with sample projects, investors, and cards.",
+                text = "Sign in with Google for cloud-synced projects, AI autopilot, live Gmail tracking, and NFC business cards. Your data is used strictly for your personalized fundraising.",
                 style = MaterialTheme.typography.labelSmall,
                 color = ZestInk2
             )

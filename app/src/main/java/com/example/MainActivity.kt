@@ -39,19 +39,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CardGiftcard
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.Widgets
+import coil.compose.AsyncImage
+import java.util.Calendar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -109,9 +116,9 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import com.example.ui.components.FloatingAiCoachOverlay
+import com.example.ui.components.ZestToastHost
 import com.example.ui.components.rememberCoachBackdropBlur
 import com.example.data.CardAssetHelper
-import com.example.data.DemoPitchFlowDataSource
 import com.example.data.FounderPreferences
 import com.example.data.FounderProfile
 import com.example.data.Project
@@ -122,6 +129,7 @@ import com.example.ui.screens.MatchScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OutreachScreen
 import com.example.ui.screens.OverviewScreen
+import com.example.ui.screens.PerksScreen
 import com.example.ui.screens.PipelineScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ProjectSwitcherSheet
@@ -209,7 +217,6 @@ private fun PitchFlowRoot(
     onConsumeDeepLink: () -> Unit
 ) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var isDemoMode by remember { mutableStateOf(false) }
     var allowAutoSignIn by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
@@ -223,30 +230,24 @@ private fun PitchFlowRoot(
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    if (currentUser == null && !isDemoMode) {
+    if (currentUser == null) {
         AuthScreen(
             allowAutoSignIn = allowAutoSignIn,
             onAuthSuccess = {
-                isDemoMode = false
                 currentUser = Firebase.auth.currentUser
-            },
-            onEnterDemoMode = { isDemoMode = true }
+            }
         )
     } else {
-        val uid = if (isDemoMode) DemoPitchFlowDataSource.DEMO_USER_ID else currentUser!!.uid
-        val email = if (isDemoMode) DemoPitchFlowDataSource.DEMO_EMAIL else (currentUser!!.email ?: "Solo Founder")
-        val displayName = if (isDemoMode) DemoPitchFlowDataSource.DEMO_DISPLAY_NAME else currentUser!!.displayName.orEmpty()
-        key(if (isDemoMode) "demo_account_session" else uid) {
+        val uid = currentUser!!.uid
+        val email = currentUser!!.email ?: "Solo Founder"
+        val displayName = currentUser!!.displayName.orEmpty()
+        val photoUrl = currentUser!!.photoUrl?.toString().orEmpty()
+        key(uid) {
             PitchFlowWorkspace(
                 currentUserId = uid,
                 userEmail = email,
                 userDisplayName = displayName,
-                isDemoMode = isDemoMode,
-                onEnterDemoMode = { isDemoMode = true },
-                onExitDemoMode = {
-                    isDemoMode = false
-                    allowAutoSignIn = false
-                },
+                userPhotoUrl = photoUrl,
                 deepLink = deepLink,
                 onConsumeDeepLink = onConsumeDeepLink
             )
@@ -259,9 +260,7 @@ private fun PitchFlowWorkspace(
     currentUserId: String,
     userEmail: String,
     userDisplayName: String,
-    isDemoMode: Boolean,
-    onEnterDemoMode: () -> Unit,
-    onExitDemoMode: () -> Unit,
+    userPhotoUrl: String,
     deepLink: NotificationDeepLink?,
     onConsumeDeepLink: () -> Unit
 ) {
@@ -270,15 +269,14 @@ private fun PitchFlowWorkspace(
     val credentialManager = remember { CredentialManager.create(context) }
 
     val vm: PitchFlowViewModel = viewModel(
-        key = if (isDemoMode) "demo_account_vm" else currentUserId,
+        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 PitchFlowViewModel(
                     appContext = context.applicationContext,
-                    repository = if (isDemoMode) DemoPitchFlowDataSource() else PitchFlowRepository(context),
+                    repository = PitchFlowRepository(context),
                     aiRepository = AiRepository(),
-                    prefsManager = PreferencesManager(context.applicationContext),
-                    isDemoMode = isDemoMode
+                    prefsManager = PreferencesManager(context.applicationContext)
                 )
             }
         }
@@ -297,6 +295,13 @@ private fun PitchFlowWorkspace(
     val briefingState by vm.briefingState.collectAsStateWithLifecycle()
     val chatStreamingState by vm.chatStreamingState.collectAsStateWithLifecycle()
     val preCallBriefState by vm.preCallBriefState.collectAsStateWithLifecycle()
+    val projectSuggestionState by vm.projectSuggestionState.collectAsStateWithLifecycle()
+    val autopilotAuditState by vm.autopilotAuditState.collectAsStateWithLifecycle()
+    val autopilotDrafts by vm.autopilotDrafts.collectAsStateWithLifecycle()
+    val gmailSyncing by vm.gmailSyncing.collectAsStateWithLifecycle()
+    val gmailDraftReplyState by vm.gmailDraftReplyState.collectAsStateWithLifecycle()
+    val perkSearchState by vm.perkSearchState.collectAsStateWithLifecycle()
+    val perkOutreachState by vm.perkOutreachState.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(MainTab.OVERVIEW) }
     var focusInvestorId by remember { mutableStateOf<String?>(null) }
@@ -425,20 +430,21 @@ private fun PitchFlowWorkspace(
         return
     }
 
-    if (replayingOnboarding || profile == null || !profile!!.onboardingCompleted) {
+    if (replayingOnboarding || profile == null || !profile!!.onboardingCompleted || !profile!!.termsAccepted) {
         OnboardingScreen(
             initialProfile = effectiveProfile,
             hasExistingProject = workspace.projects.isNotEmpty(),
+            projectSuggestionState = projectSuggestionState,
+            onSuggestProject = { notes, attachments, bitmaps ->
+                vm.suggestProjectFromAttachments(notes, attachments, bitmaps)
+            },
+            onClearSuggestion = { vm.clearProjectSuggestion() },
             onFinish = { updatedProfile, roundInput ->
                 vm.completeOnboarding(updatedProfile, roundInput) {
                     replayingOnboarding = false
                 }
             },
-            onCancelReplay = when {
-                replayingOnboarding -> ({ replayingOnboarding = false })
-                isDemoMode -> onExitDemoMode
-                else -> null
-            }
+            onCancelReplay = if (replayingOnboarding) ({ replayingOnboarding = false }) else null
         )
         return
     }
@@ -447,7 +453,7 @@ private fun PitchFlowWorkspace(
         Scaffold(
             containerColor = ZestBackground,
             contentWindowInsets = WindowInsets.navigationBars,
-            snackbarHost = { SnackbarHost(snackHost) }
+            snackbarHost = { ZestToastHost(snackHost, modifier = Modifier.navigationBarsPadding().padding(bottom = 16.dp)) }
         ) { inner ->
             Box(
                 modifier = Modifier
@@ -459,6 +465,7 @@ private fun PitchFlowWorkspace(
                     profile = effectiveProfile,
                     hasActiveProject = activeProject != null,
                     activeProjectName = activeProject?.name.orEmpty(),
+                    activeProjectIndustry = activeProject?.industryFocus.orEmpty(),
                     onBack = { showProfileScreen = false },
                     onSaveProfile = { vm.saveFounderProfile(it) },
                     onAddScannedContactToPipeline = { vm.addScannedContactToPipeline(it) },
@@ -471,11 +478,6 @@ private fun PitchFlowWorkspace(
                         signOutUser(credentialManager, scope)
                     },
                     onShowMessage = { vm.notify(it) },
-                    isDemoMode = isDemoMode,
-                    onToggleDemoMode = {
-                        showProfileScreen = false
-                        if (isDemoMode) onExitDemoMode() else onEnterDemoMode()
-                    },
                     appLockEnabled = preferences.appLockEnabled,
                     onToggleAppLock = { vm.updateAppLockEnabled(it) },
                     onLockNow = {
@@ -490,8 +492,12 @@ private fun PitchFlowWorkspace(
                     onUpdateCardEventTag = { vm.updateCardEventTag(it) },
                     founderAvatarPath = preferences.founderAvatarPath,
                     companyLogoPath = preferences.companyLogoPath,
-                    onUpdateFounderAvatarPath = { vm.updateFounderAvatarPath(it) },
-                    onUpdateCompanyLogoPath = { vm.updateCompanyLogoPath(it) }
+                    onUpdateFounderAvatarAsset = { localPath, thumbB64 ->
+                        vm.updateFounderAvatarAsset(localPath, thumbB64, effectiveProfile)
+                    },
+                    onUpdateCompanyLogoAsset = { localPath, thumbB64 ->
+                        vm.updateCompanyLogoAsset(localPath, thumbB64, effectiveProfile)
+                    }
                 )
             }
         }
@@ -548,7 +554,7 @@ private fun PitchFlowWorkspace(
             containerColor = ZestBackground,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = {
-                SnackbarHost(
+                ZestToastHost(
                     hostState = snackHost,
                     modifier = Modifier
                         .navigationBarsPadding()
@@ -561,6 +567,22 @@ private fun PitchFlowWorkspace(
                     modifier = Modifier.fillMaxWidth().statusBarsPadding()
                 ) {
                     Column {
+                        val firstName = remember(effectiveProfile.fullName, userDisplayName, userEmail) {
+                            effectiveProfile.fullName.ifBlank { userDisplayName }
+                                .trim()
+                                .substringBefore(" ")
+                                .ifBlank { userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() } }
+                        }
+                        val (greetingText, greetingIcon) = remember {
+                            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                            when (hour) {
+                                in 5..11 -> "Good morning" to Icons.Rounded.WbSunny
+                                in 12..16 -> "Good afternoon" to Icons.Rounded.WbSunny
+                                in 17..20 -> "Good evening" to Icons.Rounded.WbTwilight
+                                else -> "Good night" to Icons.Rounded.NightsStay
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -568,14 +590,30 @@ private fun PitchFlowWorkspace(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .background(ZestPrimary, RoundedCornerShape(10.dp)),
-                                    contentAlignment = Alignment.Center
+                            // Left: Time-based greeting + compact project switcher pill
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Icon(Icons.Rounded.RocketLaunch, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(
+                                        imageVector = greetingIcon,
+                                        contentDescription = null,
+                                        tint = ZestSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "$greetingText, $firstName",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = ZestInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("topbar_greeting")
+                                    )
                                 }
                                 Surface(
                                     onClick = { showProjectSwitcher = true },
@@ -585,25 +623,35 @@ private fun PitchFlowWorkspace(
                                     modifier = Modifier.testTag("project_switcher_pill")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(ZestPrimary)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
                                             text = when {
                                                 workspace.projects.isEmpty() -> "No Projects"
                                                 selectedProjectId == null -> "All Projects"
                                                 else -> activeProject?.name ?: "Select Project"
                                             },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = ZestInk,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ZestInk2,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(Modifier.width(4.dp))
-                                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Switch project", tint = ZestInk2, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(2.dp))
+                                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Switch project", tint = ZestInk2, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             }
+
+                            // Right: New project + Real User Image Profile Icon
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
                                     onClick = { showCreateProject = true },
@@ -620,8 +668,11 @@ private fun PitchFlowWorkspace(
                                         .joinToString("")
                                         .ifEmpty { "F" }
                                 }
-                                val topAvatarBitmap = remember(preferences.founderAvatarPath) {
-                                    CardAssetHelper.loadBitmap(preferences.founderAvatarPath)
+                                val topAvatarBitmap = remember(preferences.founderAvatarPath, effectiveProfile.founderAvatarThumbB64) {
+                                    CardAssetHelper.loadBestBitmap(
+                                        localPath = preferences.founderAvatarPath,
+                                        cloudThumbB64 = effectiveProfile.founderAvatarThumbB64
+                                    )
                                 }
                                 IconButton(
                                     onClick = { showProfileScreen = true },
@@ -629,63 +680,34 @@ private fun PitchFlowWorkspace(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(ZestInverse),
+                                            .background(ZestInverse)
+                                            .padding(2.dp)
+                                            .clip(CircleShape)
+                                            .background(ZestPrimarySoft),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (topAvatarBitmap != null) {
-                                            Image(
+                                        when {
+                                            topAvatarBitmap != null -> Image(
                                                 bitmap = topAvatarBitmap.asImageBitmap(),
                                                 contentDescription = "Open founder profile",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier.fillMaxSize()
                                             )
-                                        } else {
-                                            Text(
+                                            userPhotoUrl.isNotBlank() -> AsyncImage(
+                                                model = userPhotoUrl,
+                                                contentDescription = "Open founder profile",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            else -> Text(
                                                 text = initials,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White
+                                                color = ZestPrimary
                                             )
                                         }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (isDemoMode) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = ZestSecondarySoft,
-                                border = BorderStroke(1.dp, ZestSecondary.copy(alpha = 0.35f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .testTag("demo_mode_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "Demo Account · Sample data (local only)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ZestInk,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        onClick = onExitDemoMode,
-                                        modifier = Modifier.testTag("exit_demo_banner_btn")
-                                    ) {
-                                        Text(
-                                            text = "Exit Demo",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ZestPrimary
-                                        )
                                     }
                                 }
                             }
@@ -765,10 +787,40 @@ private fun PitchFlowWorkspace(
                             onGoToMatch = { currentTab = MainTab.MATCH },
                             onGoToOutreach = { currentTab = MainTab.OUTREACH },
                             onGoToPipeline = { currentTab = MainTab.PIPELINE },
+                            onGoToPerks = { currentTab = MainTab.PERKS },
+                            onOpenAiCoach = { showAiCoach = true },
+                            gmailTotal = workspace.gmailMessages.size,
+                            gmailUnread = workspace.gmailMessages.count { it.unread },
+                            gmailPositive = workspace.gmailMessages.count { it.sentimentTag == "POSITIVE" },
+                            top90Investors = workspace.investors.count { it.fitScore >= 90L },
+                            avgSuccessRatePct = workspace.investors
+                                .map { it.successRatePct.toInt() }
+                                .filter { it > 0 }
+                                .takeIf { it.isNotEmpty() }
+                                ?.average()?.toInt() ?: 0,
+                            savedPerksCount = workspace.perkLeads.size,
+                            requestedPerksCount = workspace.perkLeads.count { it.status == "REQUESTED" || it.status == "REPLIED" || it.status == "RECEIVED" },
+                            autopilotActionsCount = workspace.autopilotActions.size,
+                            autopilotEnabled = preferences.autopilotEnabled,
                             onGoToStudio = {
                                 openStudioTasksSignal++
                                 currentTab = MainTab.STUDIO
                             }
+                        )
+                        MainTab.PERKS -> PerksScreen(
+                            activeProject = activeProject,
+                            savedLeads = workspace.perkLeads,
+                            searchState = perkSearchState,
+                            outreachState = perkOutreachState,
+                            gmailConnected = preferences.gmailAccessToken.isNotBlank(),
+                            onSearch = { q, cat -> vm.searchFreePartsAndPerks(q, cat) },
+                            onGenerateOutreach = { lead -> vm.generatePerkOutreach(lead) },
+                            onClearOutreach = { vm.clearPerkOutreachState() },
+                            onSaveLead = { lead -> vm.savePerkLead(lead) },
+                            onUpdateStatus = { id, status -> vm.updatePerkLeadStatus(id, status) },
+                            onDeleteLead = { id -> vm.deletePerkLead(id) },
+                            onSendGmail = { to, subj, body -> vm.sendGmailEmail(to, subj, body) },
+                            onNotify = { vm.notify(it) }
                         )
                         MainTab.PIPELINE -> PipelineScreen(
                             activeProject = activeProject,
@@ -827,12 +879,23 @@ private fun PitchFlowWorkspace(
                             campaigns = scopedCampaigns,
                             recipients = scopedRecipients,
                             dncEntries = workspace.dncEntries,
+                            gmailMessages = workspace.gmailMessages,
+                            gmailSyncing = gmailSyncing,
+                            gmailDraftReplyState = gmailDraftReplyState,
                             preferences = preferences,
                             draftTemplateState = draftTemplateState,
                             preselectedInvestorIds = queuedEmailIds,
                             onConsumePreselected = { queuedEmailIds = emptySet() },
                             onGenerateTemplate = { p, tone -> vm.generateEmailTemplate(p, tone) },
                             onClearDraftState = { vm.clearDraftTemplateState() },
+                            onConnectGmailToken = { token -> vm.connectGmailWithToken(token) },
+                            onSyncGmail = { vm.syncGmailInbox() },
+                            onDisconnectGmail = { vm.disconnectGmail() },
+                            onDraftGmailReply = { msg -> vm.draftGmailReply(msg) },
+                            onClearGmailReplyState = { vm.clearGmailReplyState() },
+                            onSendGmailEmail = { to, subject, body, threadId ->
+                                vm.sendGmailEmail(to, subject, body, threadId)
+                            },
                             onLaunchCampaign = { pid, name, subj, body, opt, cap, invs, send ->
                                 vm.launchCampaign(pid, name, subj, body, opt, cap, invs, send)
                             },
@@ -885,16 +948,9 @@ private fun PitchFlowWorkspace(
                             onCheckUnresponsiveNow = { vm.checkUnresponsiveNow() },
                             onNotify = { vm.notify(it) },
                             onOpenAiCoach = { showAiCoach = true },
-                            onSignOut = {
-                                if (isDemoMode) onExitDemoMode()
-                                else signOutUser(credentialManager, scope)
-                            },
+                            onSignOut = { signOutUser(credentialManager, scope) },
                             onDeleteAllData = {
-                                if (isDemoMode) {
-                                    vm.deleteAllData { onExitDemoMode() }
-                                } else {
-                                    vm.deleteAllData { signOutUser(credentialManager, scope) }
-                                }
+                                vm.deleteAllData { signOutUser(credentialManager, scope) }
                             }
                         )
                     }
@@ -913,7 +969,20 @@ private fun PitchFlowWorkspace(
             onSendAdvisorMessage = { p, m, msg -> vm.sendAdvisorMessage(p, m, msg) },
             onGenerateBriefing = { vm.generateBriefing() },
             onCreateProject = { showCreateProject = true },
-            onNotify = { vm.notify(it) }
+            onNotify = { vm.notify(it) },
+            workspaceProjectsCount = workspace.projects.size,
+            workspaceInvestorsCount = workspace.investors.size,
+            top90Count = workspace.investors.count { it.fitScore >= 90L },
+            gmailMessagesCount = workspace.gmailMessages.size,
+            autopilotEnabled = preferences.autopilotEnabled,
+            onToggleAutopilot = { vm.updateAutopilotEnabled(it) },
+            autopilotAuditState = autopilotAuditState,
+            autopilotActions = workspace.autopilotActions,
+            autopilotDrafts = autopilotDrafts,
+            onRunAutopilotAudit = { vm.runFullAutopilotAudit() },
+            onSendAutopilotDraft = { draft ->
+                vm.sendGmailEmail(draft.toEmail, draft.subject, draft.body)
+            }
         )
     }
 
@@ -943,8 +1012,16 @@ private fun PitchFlowWorkspace(
 
     if (showCreateProject) {
         CreateProjectSheet(
-            onCreate = { name, round, target, curr, ind, stage, geo, thesis, traction, sla ->
-                vm.createProject(name, round, target, curr, ind, stage, geo, thesis, traction, sla)
+            projectSuggestionState = projectSuggestionState,
+            onSuggestProject = { notes, attachments, bitmaps ->
+                vm.suggestProjectFromAttachments(notes, attachments, bitmaps)
+            },
+            onClearSuggestion = { vm.clearProjectSuggestion() },
+            onCreate = { name, round, target, curr, ind, stage, geo, thesis, traction, sla, attachedFiles, attachedSummary, attachedImgCount ->
+                vm.createProject(
+                    name, round, target, curr, ind, stage, geo, thesis, traction, sla,
+                    attachedFiles, attachedSummary, attachedImgCount
+                )
             },
             onDismiss = { showCreateProject = false }
         )
@@ -1037,5 +1114,6 @@ private fun tabIcon(tab: MainTab, selected: Boolean) = when (tab) {
     MainTab.PIPELINE -> if (selected) Icons.Rounded.Groups else Icons.Outlined.Groups
     MainTab.MATCH -> if (selected) Icons.Rounded.AutoAwesome else Icons.Outlined.AutoAwesome
     MainTab.OUTREACH -> if (selected) Icons.Rounded.MarkEmailRead else Icons.Outlined.MarkEmailRead
+    MainTab.PERKS -> if (selected) Icons.Rounded.CardGiftcard else Icons.Outlined.CardGiftcard
     MainTab.STUDIO -> if (selected) Icons.Rounded.Widgets else Icons.Outlined.Widgets
 }

@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -147,21 +148,27 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val heading = if (investorName.isNotBlank()) "Follow up with $investorName" else "Follow-Up Due"
-        val body = if (priority.equals("HIGH", ignoreCase = true)) "HIGH priority · $title" else title
+        val shortTitle = title.trim().let { if (it.length > 42) it.take(40) + "…" else it }
+        val heading = when {
+            investorName.isNotBlank() && priority.equals("HIGH", ignoreCase = true) -> "Urgent · $investorName"
+            investorName.isNotBlank() -> "Follow up · $investorName"
+            else -> "Task due"
+        }
+        val body = shortTitle.ifBlank { "Tap to open task" }
+        val largeIcon = runCatching { BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher) }.getOrNull()
 
         val notif = NotificationCompat.Builder(context, CHANNEL_FOLLOW_UPS)
             .setSmallIcon(R.drawable.ic_stat_pitchflow)
+            .setLargeIcon(largeIcon)
             .setContentTitle(heading)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(
                 if (priority.equals("HIGH", ignoreCase = true)) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_DEFAULT
             )
             .setAutoCancel(true)
             .setContentIntent(contentPending)
-            .addAction(0, "Mark Done", donePending)
+            .addAction(0, "Done", donePending)
             .addAction(0, "Snooze 1d", snoozePending)
             .build()
 
@@ -200,16 +207,15 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (count == 1) "1 unresponsive investor needs follow-up"
-        else "$count unresponsive investors need follow-up"
-        val summary = previewLines.take(4).joinToString("\n")
-        val shortText = previewLines.firstOrNull() ?: "Tap to schedule follow-up tasks."
+        val title = if (count == 1) "1 stalled deal" else "$count stalled deals"
+        val shortText = previewLines.firstOrNull()?.take(48) ?: "Tap to follow up"
+        val largeIcon = runCatching { BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher) }.getOrNull()
 
         val notif = NotificationCompat.Builder(context, CHANNEL_UNRESPONSIVE)
             .setSmallIcon(R.drawable.ic_stat_pitchflow)
+            .setLargeIcon(largeIcon)
             .setContentTitle(title)
             .setContentText(shortText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(summary.ifBlank { shortText }))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(contentPending)

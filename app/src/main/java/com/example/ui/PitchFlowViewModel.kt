@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,9 @@ import com.example.data.AiInvestorMatch
 import com.example.data.AiRepository
 import com.example.data.AnalyticsEngine
 import com.example.data.AsyncUiState
+import com.example.data.AutopilotActionRecord
+import com.example.data.AutopilotAuditResult
+import com.example.data.AutopilotEmailDraft
 import com.example.data.Campaign
 import com.example.data.CampaignRecipient
 import com.example.data.CommitmentStatus
@@ -21,14 +25,22 @@ import com.example.data.DuplicateDetector
 import com.example.data.FollowUpTask
 import com.example.data.FounderPreferences
 import com.example.data.FounderProfile
+import com.example.data.GmailMessageRecord
+import com.example.data.GmailService
 import com.example.data.Investor
 import com.example.data.InvestorNote
 import com.example.data.Meeting
 import com.example.data.MeetingStatus
+import com.example.data.PerkCategory
+import com.example.data.PerkLead
+import com.example.data.PerkLeadStatus
+import com.example.data.PerkOutreachPack
 import com.example.data.PipelineStage
 import com.example.data.PitchFlowDataSource
 import com.example.data.PreferencesManager
 import com.example.data.Project
+import com.example.data.ProjectAttachmentDraft
+import com.example.data.ProjectSuggestion
 import com.example.data.ResponseStatus
 import com.example.data.ScannedContact
 import com.example.data.StageEvent
@@ -38,6 +50,8 @@ import com.example.data.UnresponsiveInvestorInfo
 import com.example.ui.screens.OnboardingRoundInput
 import com.example.notifications.FollowUpScheduler
 import com.example.notifications.NotificationHelper
+import com.example.widgets.PitchFlowWidgetUpdater
+import com.example.widgets.WidgetSnapshotData
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -57,10 +71,11 @@ import kotlinx.coroutines.launch
 private const val TAG = "PitchFlowVM"
 
 enum class MainTab(val label: String) {
-    OVERVIEW("Overview"),
-    PIPELINE("Pipeline"),
+    OVERVIEW("Home"),
+    PIPELINE("Deals"),
     MATCH("Match"),
-    OUTREACH("Outreach"),
+    OUTREACH("Inbox"),
+    PERKS("Gear"),
     STUDIO("Studio")
 }
 
@@ -75,15 +90,17 @@ data class WorkspaceSnapshot(
     val tasks: List<FollowUpTask> = emptyList(),
     val notes: List<InvestorNote> = emptyList(),
     val advisorMessages: List<AdvisorMessage> = emptyList(),
-    val dncEntries: List<DncEntry> = emptyList()
+    val dncEntries: List<DncEntry> = emptyList(),
+    val gmailMessages: List<GmailMessageRecord> = emptyList(),
+    val autopilotActions: List<AutopilotActionRecord> = emptyList(),
+    val perkLeads: List<PerkLead> = emptyList()
 )
 
 class PitchFlowViewModel(
     private val appContext: Context,
     private val repository: PitchFlowDataSource,
     private val aiRepository: AiRepository,
-    private val prefsManager: PreferencesManager,
-    val isDemoMode: Boolean = false
+    private val prefsManager: PreferencesManager
 ) : ViewModel() {
 
     init {
@@ -137,6 +154,9 @@ class PitchFlowViewModel(
     private val notesFlow = repository.observeNotes().safeListState()
     private val advisorFlow = repository.observeAdvisorMessages().safeListState()
     private val dncFlow = repository.observeDnc().safeListState()
+    private val gmailFlow = repository.observeGmailMessages().safeListState()
+    private val autopilotActionsFlow = repository.observeAutopilotActions().safeListState()
+    private val perkLeadsFlow = repository.observePerkLeads().safeListState()
 
     private val _profileLoaded = MutableStateFlow(false)
     val profileLoaded: StateFlow<Boolean> = _profileLoaded.asStateFlow()
@@ -161,8 +181,10 @@ class PitchFlowViewModel(
         combine(recipientsFlow, meetingsFlow, tasksFlow, notesFlow, advisorFlow) { r, m, t, n, a ->
             WorkspaceSnapshot(recipients = r, meetings = m, tasks = t, notes = n, advisorMessages = a)
         },
-        dncFlow
-    ) { partA, partB, dnc ->
+        combine(dncFlow, gmailFlow, autopilotActionsFlow, perkLeadsFlow) { dnc, gmail, actions, perks ->
+            Pair(Pair(dnc, gmail), Pair(actions, perks))
+        }
+    ) { partA, partB, extras ->
         _isLoading.value = false
         partA.copy(
             recipients = partB.recipients,
@@ -170,7 +192,10 @@ class PitchFlowViewModel(
             tasks = partB.tasks,
             notes = partB.notes,
             advisorMessages = partB.advisorMessages,
-            dncEntries = dnc
+            dncEntries = extras.first.first,
+            gmailMessages = extras.first.second,
+            autopilotActions = extras.second.first,
+            perkLeads = extras.second.second
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), WorkspaceSnapshot())
 
@@ -213,6 +238,46 @@ class PitchFlowViewModel(
     private val _preCallBriefState = MutableStateFlow<AsyncUiState<String>>(AsyncUiState.Idle)
     val preCallBriefState: StateFlow<AsyncUiState<String>> = _preCallBriefState.asStateFlow()
 
+    private val _projectSuggestionState = MutableStateFlow<AsyncUiState<ProjectSuggestion>>(AsyncUiState.Idle)
+    val projectSuggestionState: StateFlow<AsyncUiState<ProjectSuggestion>> = _projectSuggestionState.asStateFlow()
+
+    private val _autopilotAuditState = MutableStateFlow<AsyncUiState<AutopilotAuditResult>>(AsyncUiState.Idle)
+    val autopilotAuditState: StateFlow<AsyncUiState<AutopilotAuditResult>> = _autopilotAuditState.asStateFlow()
+
+    private val _autopilotDrafts = MutableStateFlow<List<AutopilotEmailDraft>>(emptyList())
+    val autopilotDrafts: StateFlow<List<AutopilotEmailDraft>> = _autopilotDrafts.asStateFlow()
+
+    private val _gmailSyncing = MutableStateFlow(false)
+    val gmailSyncing: StateFlow<Boolean> = _gmailSyncing.asStateFlow()
+
+    private val _gmailDraftReplyState = MutableStateFlow<AsyncUiState<Pair<String, String>>>(AsyncUiState.Idle)
+    val gmailDraftReplyState: StateFlow<AsyncUiState<Pair<String, String>>> = _gmailDraftReplyState.asStateFlow()
+
+    private val _perkSearchState = MutableStateFlow<AsyncUiState<List<PerkLead>>>(AsyncUiState.Idle)
+    val perkSearchState: StateFlow<AsyncUiState<List<PerkLead>>> = _perkSearchState.asStateFlow()
+
+    private val _perkOutreachState = MutableStateFlow<AsyncUiState<PerkOutreachPack>>(AsyncUiState.Idle)
+    val perkOutreachState: StateFlow<AsyncUiState<PerkOutreachPack>> = _perkOutreachState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(analytics, workspace, activeProject) { an, ws, proj ->
+                val currency = proj?.currency ?: "USD"
+                val pct = if (an.totalTargetRaise <= 0.0) 0 else ((an.totalRaised / an.totalTargetRaise) * 100.0).toInt().coerceIn(0, 100)
+                WidgetSnapshotData(
+                    raisedLabel = AnalyticsEngine.formatCompactMoney(an.totalRaised, currency),
+                    goalPctLabel = "$pct% goal",
+                    targetSubLabel = "of ${AnalyticsEngine.formatCompactMoney(an.totalTargetRaise, currency)} target",
+                    unreadInbox = ws.gmailMessages.count { it.unread },
+                    elite90Count = ws.investors.count { it.fitScore >= 90L },
+                    perksCount = ws.perkLeads.size
+                )
+            }.collect { data ->
+                runCatching { PitchFlowWidgetUpdater.saveAndRefresh(appContext, data) }
+            }
+        }
+    }
+
     fun selectProject(projectId: String?) {
         _selectedProjectId.value = projectId
     }
@@ -223,6 +288,85 @@ class PitchFlowViewModel(
 
     fun notify(message: String) {
         _snackMessages.tryEmit(message)
+    }
+
+    fun clearProjectSuggestion() {
+        _projectSuggestionState.value = AsyncUiState.Idle
+    }
+
+    fun clearGmailReplyState() {
+        _gmailDraftReplyState.value = AsyncUiState.Idle
+    }
+
+    fun clearPerkOutreachState() {
+        _perkOutreachState.value = AsyncUiState.Idle
+    }
+
+    fun searchFreePartsAndPerks(query: String, category: PerkCategory?) {
+        viewModelScope.launch {
+            _perkSearchState.value = AsyncUiState.Loading
+            try {
+                val results = aiRepository.searchFreePartsAndPerks(
+                    query = query,
+                    categoryFilter = category,
+                    project = activeProject.value,
+                    profile = profile.value
+                )
+                _perkSearchState.value = AsyncUiState.Success(results)
+                notify("Found ${results.size} free tech leads")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Perk search failed", e)
+                _perkSearchState.value = AsyncUiState.Error(e.localizedMessage ?: "Couldn't search free tech.")
+            }
+        }
+    }
+
+    fun generatePerkOutreach(lead: PerkLead) {
+        viewModelScope.launch {
+            _perkOutreachState.value = AsyncUiState.Loading
+            try {
+                val pack = aiRepository.generatePerkOutreachPack(lead, activeProject.value, profile.value)
+                _perkOutreachState.value = AsyncUiState.Success(pack)
+                if (lead.id.isNotBlank()) {
+                    repository.updatePerkLeadOutreach(lead.id, pack)
+                }
+                notify("Outreach drafted for ${lead.companyName}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Perk outreach failed", e)
+                _perkOutreachState.value = AsyncUiState.Error(e.localizedMessage ?: "Draft failed.")
+            }
+        }
+    }
+
+    fun savePerkLead(lead: PerkLead, onSaved: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            repository.savePerkLead(lead.copy(projectId = lead.projectId.ifBlank { activeProject.value?.id.orEmpty() }))
+                .onSuccess { id ->
+                    notify("Saved ${lead.companyName}")
+                    onSaved(id)
+                }
+                .onFailure { _errorMessage.value = it.message ?: "Failed to save lead." }
+        }
+    }
+
+    fun updatePerkLeadStatus(leadId: String, status: PerkLeadStatus) {
+        viewModelScope.launch {
+            repository.updatePerkLeadStatus(leadId, status)
+                .onSuccess { notify("Marked ${status.label}") }
+                .onFailure { _errorMessage.value = it.message ?: "Update failed." }
+        }
+    }
+
+    fun deletePerkLead(leadId: String) {
+        viewModelScope.launch {
+            repository.deletePerkLead(leadId)
+                .onSuccess { notify("Removed lead") }
+                .onFailure { _errorMessage.value = it.message ?: "Delete failed." }
+        }
     }
 
     // --- Projects ---
@@ -237,18 +381,42 @@ class PitchFlowViewModel(
         thesisSummary: String,
         tractionSummary: String,
         followUpSlaDays: Long,
+        attachedFileNames: String = "",
+        attachedDocsSummary: String = "",
+        attachedImageCount: Long = 0L,
         onCreated: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
             val res = repository.createProject(
                 name, roundType, targetRaise, currency, industryFocus, stage,
-                geography, thesisSummary, tractionSummary, followUpSlaDays
+                geography, thesisSummary, tractionSummary, followUpSlaDays,
+                attachedFileNames, attachedDocsSummary, attachedImageCount
             )
             res.onSuccess { id ->
                 _selectedProjectId.value = id
                 notify("Created project \"$name\"")
                 onCreated(id)
             }.onFailure { _errorMessage.value = it.message ?: "Failed to create project." }
+        }
+    }
+
+    fun suggestProjectFromAttachments(
+        notes: String,
+        attachments: List<ProjectAttachmentDraft>,
+        bitmaps: List<Bitmap>
+    ) {
+        viewModelScope.launch {
+            _projectSuggestionState.value = AsyncUiState.Loading
+            try {
+                val suggestion = aiRepository.suggestProjectFromAttachments(notes, attachments, bitmaps)
+                _projectSuggestionState.value = AsyncUiState.Success(suggestion)
+                notify("AI suggested \"${suggestion.suggestedName}\"")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Project suggestion failed", e)
+                _projectSuggestionState.value = AsyncUiState.Error(e.localizedMessage ?: "Couldn't analyze project files.")
+            }
         }
     }
 
@@ -788,6 +956,25 @@ class PitchFlowViewModel(
     fun updateCardEventTag(tag: String) = viewModelScope.launch { prefsManager.updateCardEventTag(tag) }
     fun updateFounderAvatarPath(path: String) = viewModelScope.launch { prefsManager.updateFounderAvatarPath(path) }
     fun updateCompanyLogoPath(path: String) = viewModelScope.launch { prefsManager.updateCompanyLogoPath(path) }
+    fun updateAutopilotEnabled(enabled: Boolean) = viewModelScope.launch { prefsManager.updateAutopilotEnabled(enabled) }
+
+    fun updateFounderAvatarAsset(localPath: String, thumbBase64: String, currentProfile: FounderProfile) {
+        viewModelScope.launch {
+            prefsManager.updateFounderAvatarPath(localPath)
+            if (thumbBase64.isNotBlank()) {
+                repository.upsertProfile(currentProfile.copy(founderAvatarThumbB64 = thumbBase64))
+            }
+        }
+    }
+
+    fun updateCompanyLogoAsset(localPath: String, thumbBase64: String, currentProfile: FounderProfile) {
+        viewModelScope.launch {
+            prefsManager.updateCompanyLogoPath(localPath)
+            if (thumbBase64.isNotBlank()) {
+                repository.upsertProfile(currentProfile.copy(companyLogoThumbB64 = thumbBase64))
+            }
+        }
+    }
 
     fun deleteAllData(onDone: () -> Unit) {
         viewModelScope.launch {
@@ -829,7 +1016,10 @@ class PitchFlowViewModel(
                     geography = roundInput.geography,
                     thesisSummary = roundInput.thesisSummary,
                     tractionSummary = roundInput.tractionSummary,
-                    followUpSlaDays = roundInput.followUpSlaDays
+                    followUpSlaDays = roundInput.followUpSlaDays,
+                    attachedFileNames = roundInput.attachedFileNames,
+                    attachedDocsSummary = roundInput.attachedDocsSummary,
+                    attachedImageCount = roundInput.attachedImageCount
                 ).onSuccess { newId ->
                     _selectedProjectId.value = newId
                     notify("Welcome! Created \"${roundInput.name}\"")
@@ -875,6 +1065,278 @@ class PitchFlowViewModel(
         addInvestor(inv, entryStage.label)
     }
 
+    // --- Live Gmail OAuth Sync ---
+    fun connectGmailWithToken(accessToken: String) {
+        val clean = accessToken.trim()
+        if (clean.isBlank()) {
+            notify("Paste a valid Gmail OAuth access token first.")
+            return
+        }
+        viewModelScope.launch {
+            _gmailSyncing.value = true
+            GmailService.fetchProfileEmail(clean)
+                .onSuccess { emailAddr ->
+                    prefsManager.updateGmailSession(clean, emailAddr)
+                    profile.value?.let { prof ->
+                        repository.upsertProfile(prof.copy(gmailConnected = true, gmailEmail = emailAddr))
+                    }
+                    notify("Connected Gmail: $emailAddr")
+                    syncGmailInboxInternal(clean)
+                }
+                .onFailure { err ->
+                    _gmailSyncing.value = false
+                    _errorMessage.value = err.message ?: "Could not verify Gmail OAuth token."
+                }
+        }
+    }
+
+    fun syncGmailInbox() {
+        val token = preferences.value.gmailAccessToken
+        if (token.isBlank()) {
+            notify("Connect Gmail OAuth first to sync your live inbox.")
+            return
+        }
+        viewModelScope.launch {
+            syncGmailInboxInternal(token)
+        }
+    }
+
+    private suspend fun syncGmailInboxInternal(accessToken: String) {
+        _gmailSyncing.value = true
+        val investors = workspace.value.investors
+        GmailService.fetchRecentMessages(accessToken, investors, maxResults = 25)
+            .onSuccess { messages ->
+                repository.upsertGmailMessages(messages)
+                // Auto-tag matching investors with detected reply status
+                val byId = investors.associateBy { it.id }
+                var tagged = 0
+                messages.filter { it.direction == "INBOUND" && it.matchedInvestorId.isNotBlank() }
+                    .forEach { msg ->
+                        val inv = byId[msg.matchedInvestorId] ?: return@forEach
+                        val newResp = when (msg.sentimentTag) {
+                            "POSITIVE" -> ResponseStatus.POSITIVE
+                            "QUESTION" -> ResponseStatus.QUESTION
+                            "PASS" -> ResponseStatus.PASS
+                            "OOO" -> ResponseStatus.OOO
+                            else -> null
+                        }
+                        if (newResp != null && inv.responseStatus != newResp.name) {
+                            repository.updateInvestorResponse(inv.id, newResp)
+                            tagged++
+                        }
+                    }
+                notify("Synced ${messages.size} Gmail messages" + if (tagged > 0) " · updated $tagged investor(s)" else "")
+            }
+            .onFailure { err ->
+                _errorMessage.value = err.message ?: "Gmail inbox sync failed."
+            }
+        _gmailSyncing.value = false
+    }
+
+    fun disconnectGmail() {
+        viewModelScope.launch {
+            prefsManager.clearGmailSession()
+            profile.value?.let { prof ->
+                repository.upsertProfile(prof.copy(gmailConnected = false, gmailEmail = ""))
+            }
+            notify("Disconnected Gmail account")
+        }
+    }
+
+    fun sendGmailEmail(
+        toEmail: String,
+        subject: String,
+        body: String,
+        threadId: String = "",
+        onSent: () -> Unit = {}
+    ) {
+        val token = preferences.value.gmailAccessToken
+        if (token.isBlank()) {
+            notify("Connect Gmail OAuth first to send live emails.")
+            return
+        }
+        viewModelScope.launch {
+            _gmailSyncing.value = true
+            GmailService.sendEmail(token, toEmail, subject, body, threadId)
+                .onSuccess { msgId ->
+                    val matched = workspace.value.investors.firstOrNull {
+                        it.email.equals(toEmail.trim(), ignoreCase = true)
+                    }
+                    val outbound = GmailMessageRecord(
+                        id = msgId.ifBlank { "sent_${System.currentTimeMillis()}" },
+                        gmailMessageId = msgId,
+                        gmailThreadId = threadId,
+                        fromEmail = preferences.value.gmailConnectedEmail,
+                        fromName = profile.value?.fullName.orEmpty(),
+                        toEmail = toEmail.trim(),
+                        subject = subject,
+                        snippet = body.take(180),
+                        bodyPreview = body.take(4000),
+                        direction = "OUTBOUND",
+                        matchedInvestorId = matched?.id.orEmpty(),
+                        matchedInvestorName = matched?.let { it.contactName.ifBlank { it.firmName } }.orEmpty(),
+                        unread = false,
+                        receivedAtMs = System.currentTimeMillis(),
+                        sentimentTag = "NEUTRAL"
+                    )
+                    repository.upsertGmailMessages(listOf(outbound))
+                    _autopilotDrafts.value = _autopilotDrafts.value.filterNot {
+                        it.toEmail.equals(toEmail, ignoreCase = true) && it.subject == subject
+                    }
+                    notify("Sent email to $toEmail")
+                    onSent()
+                }
+                .onFailure { err ->
+                    _errorMessage.value = err.message ?: "Failed to send email via Gmail."
+                }
+            _gmailSyncing.value = false
+        }
+    }
+
+    fun draftGmailReply(message: GmailMessageRecord) {
+        viewModelScope.launch {
+            _gmailDraftReplyState.value = AsyncUiState.Loading
+            try {
+                val reply = aiRepository.draftReplyForGmailMessage(
+                    message = message,
+                    project = activeProject.value,
+                    profile = profile.value
+                )
+                _gmailDraftReplyState.value = AsyncUiState.Success(reply)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _gmailDraftReplyState.value = AsyncUiState.Error(e.localizedMessage ?: "Failed to draft reply.")
+            }
+        }
+    }
+
+    // --- Full-Autopilot AI Operating Controller ---
+    fun runFullAutopilotAudit() {
+        val ws = workspace.value
+        val activeProj = activeProject.value
+        viewModelScope.launch {
+            _autopilotAuditState.value = AsyncUiState.Loading
+            try {
+                val result = aiRepository.runFullAppAutopilotAudit(ws, profile.value, activeProj)
+                val investorsById = ws.investors.associateBy { it.id }
+                val stagesByProject = ws.stages.filter { !it.archived }.groupBy { it.projectId }
+                var appliedCount = 0
+
+                result.appliedActions.forEach { act ->
+                    when (act.type.uppercase()) {
+                        "UPDATE_SCORE" -> {
+                            val inv = investorsById[act.investorId] ?: return@forEach
+                            val newFit = act.value.filter(Char::isDigit).toIntOrNull()?.coerceIn(0, 100) ?: return@forEach
+                            val newSuccess = act.secondaryValue.filter(Char::isDigit).toIntOrNull()?.coerceIn(0, 100) ?: inv.successRatePct.toInt()
+                            repository.updateInvestor(inv.copy(fitScore = newFit.toLong(), successRatePct = newSuccess.toLong()))
+                                .onSuccess {
+                                    appliedCount++
+                                    repository.logAutopilotAction(
+                                        AutopilotActionRecord(
+                                            projectId = inv.projectId,
+                                            actionType = "UPDATE_SCORE",
+                                            targetLabel = inv.firmName,
+                                            summary = "Updated ${inv.firmName}: Fit $newFit% · Success $newSuccess%",
+                                            detail = act.reason
+                                        )
+                                    )
+                                }
+                        }
+                        "UPDATE_STAGE" -> {
+                            val inv = investorsById[act.investorId] ?: return@forEach
+                            val stage = stagesByProject[inv.projectId]?.firstOrNull {
+                                it.label.contains(act.value, ignoreCase = true) || act.value.contains(it.label, ignoreCase = true)
+                            } ?: return@forEach
+                            if (inv.stageId != stage.id) {
+                                repository.moveInvestorStage(inv, stage).onSuccess {
+                                    appliedCount++
+                                    repository.logAutopilotAction(
+                                        AutopilotActionRecord(
+                                            projectId = inv.projectId,
+                                            actionType = "UPDATE_STAGE",
+                                            targetLabel = inv.firmName,
+                                            summary = "Moved ${inv.firmName} → ${stage.label}",
+                                            detail = act.reason
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        "UPDATE_CONTACT" -> {
+                            val inv = investorsById[act.investorId] ?: return@forEach
+                            val valText = act.value.trim()
+                            if (valText.contains("@")) {
+                                repository.updateInvestor(inv.copy(email = valText)).onSuccess {
+                                    appliedCount++
+                                    repository.logAutopilotAction(
+                                        AutopilotActionRecord(
+                                            projectId = inv.projectId,
+                                            actionType = "UPDATE_CONTACT",
+                                            targetLabel = inv.firmName,
+                                            summary = "Updated contact email for ${inv.firmName}",
+                                            detail = act.reason
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        "CREATE_TASK" -> {
+                            val pid = act.projectId.ifBlank { activeProj?.id.orEmpty() }
+                            if (pid.isBlank() || act.value.isBlank()) return@forEach
+                            val prio = runCatching { TaskPriority.valueOf(act.secondaryValue.uppercase()) }.getOrDefault(TaskPriority.MEDIUM)
+                            val task = FollowUpTask(
+                                projectId = pid,
+                                investorId = act.investorId,
+                                investorName = act.investorName,
+                                title = act.value.take(180),
+                                dueAtEpochMs = defaultTomorrowNineAmMs(),
+                                priority = prio.name,
+                                notes = "Created by AI Autopilot: ${act.reason}"
+                            )
+                            repository.addTask(task).onSuccess {
+                                appliedCount++
+                                repository.logAutopilotAction(
+                                    AutopilotActionRecord(
+                                        projectId = pid,
+                                        actionType = "CREATE_TASK",
+                                        targetLabel = act.investorName,
+                                        summary = "Task: ${act.value.take(80)}",
+                                        detail = act.reason
+                                    )
+                                )
+                            }
+                        }
+                        "ADD_NOTE" -> {
+                            val pid = act.projectId.ifBlank { investorsById[act.investorId]?.projectId ?: activeProj?.id.orEmpty() }
+                            if (pid.isBlank() || act.investorId.isBlank() || act.value.isBlank()) return@forEach
+                            repository.addNote(pid, act.investorId, "[AI Autopilot] ${act.value}").onSuccess {
+                                appliedCount++
+                                repository.logAutopilotAction(
+                                    AutopilotActionRecord(
+                                        projectId = pid,
+                                        actionType = "ADD_NOTE",
+                                        targetLabel = act.investorName,
+                                        summary = "Note added for ${act.investorName}",
+                                        detail = act.reason
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                _autopilotDrafts.value = result.draftEmails
+                _autopilotAuditState.value = AsyncUiState.Success(result)
+                notify("AI Autopilot applied $appliedCount update(s) & drafted ${result.draftEmails.size} email(s)")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Autopilot audit failed", e)
+                _autopilotAuditState.value = AsyncUiState.Error(e.localizedMessage ?: "Autopilot audit failed.")
+            }
+        }
+    }
+
     // --- AI Actions ---
     fun runInvestorMatcher(
         startupName: String,
@@ -885,7 +1347,9 @@ class PitchFlowViewModel(
         traction: String,
         thesis: String
     ) {
-        val projectId = activeProject.value?.id
+        val activeProj = activeProject.value
+        val projectId = activeProj?.id
+        val prof = profile.value
         val existingFirms = workspace.value.investors
             .filter { projectId == null || it.projectId == projectId }
             .map { it.firmName }.toSet()
@@ -893,7 +1357,17 @@ class PitchFlowViewModel(
             _matchState.value = AsyncUiState.Loading
             try {
                 val results = aiRepository.searchAndRankInvestors(
-                    startupName, industry, roundStage, targetRaise, geography, traction, thesis, existingFirms
+                    startupName = startupName,
+                    industry = industry,
+                    roundStage = roundStage,
+                    targetRaise = targetRaise,
+                    geography = geography,
+                    traction = traction,
+                    thesis = thesis,
+                    founderBio = prof?.founderBio.orEmpty(),
+                    founderGoals = prof?.goals.orEmpty(),
+                    attachedDocsSummary = activeProj?.attachedDocsSummary.orEmpty(),
+                    existingFirmNames = existingFirms
                 )
                 _matchState.value = AsyncUiState.Success(results)
             } catch (e: CancellationException) {
@@ -909,7 +1383,7 @@ class PitchFlowViewModel(
         viewModelScope.launch {
             _draftTemplateState.value = AsyncUiState.Loading
             try {
-                val result = aiRepository.draftColdEmailTemplate(project, tone)
+                val result = aiRepository.draftColdEmailTemplate(project, profile.value, tone)
                 _draftTemplateState.value = AsyncUiState.Success(result)
             } catch (e: CancellationException) {
                 throw e
@@ -927,10 +1401,11 @@ class PitchFlowViewModel(
     fun generateBriefing() {
         val scopeName = activeProject.value?.takeIf { selectedProjectId.value != null }?.name ?: "All Fundraising Projects"
         val snap = analytics.value
+        val unreadGmail = workspace.value.gmailMessages.count { it.unread && it.direction == "INBOUND" }
         viewModelScope.launch {
             _briefingState.value = AsyncUiState.Loading
             try {
-                val script = aiRepository.generateDailyBriefingScript(scopeName, snap)
+                val script = aiRepository.generateDailyBriefingScript(scopeName, snap, unreadGmail)
                 _briefingState.value = AsyncUiState.Success(script)
             } catch (e: CancellationException) {
                 throw e
@@ -947,8 +1422,10 @@ class PitchFlowViewModel(
             try {
                 val prompt = """
                     Write a crisp pre-call brief (under 180 words) for a solo founder meeting ${investor.contactName.ifEmpty { investor.firmName }} (${investor.role}) at ${investor.firmName}.
-                    Investor focus: ${investor.industryFocus}. Past investments: ${investor.pastInvestments}. Check size: ${investor.checkSizeRange}.
+                    Investor focus: ${investor.industryFocus}. Past investments: ${investor.pastInvestments}. Check size: ${investor.checkSizeRange}. Success rate: ${investor.successRatePct}%.
+                    Warm angle: ${investor.warmIntroAngle}.
                     Startup: ${project.name} (${project.roundType}). Traction: ${project.tractionSummary}. Thesis: ${project.thesisSummary}.
+                    Project files: ${project.attachedDocsSummary.take(600)}.
                     Include: 1) Key hook, 2) 3 likely tough questions, 3) Recommended ask at end of call.
                 """.trimIndent()
                 val text = aiRepository.generateMemoAndBrief(prompt)
@@ -965,9 +1442,25 @@ class PitchFlowViewModel(
     fun sendAdvisorMessage(project: Project, mode: AdvisorMode, message: String) {
         val clean = message.trim()
         if (clean.isEmpty()) return
-        val history = workspace.value.advisorMessages
+        val ws = workspace.value
+        val history = ws.advisorMessages
             .filter { it.projectId == project.id && it.mode == mode.name }
             .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
+        val fullContext = buildString {
+            appendLine("Projects (${ws.projects.size}): " + ws.projects.take(5).joinToString { "${it.name} (${it.roundType})" })
+            val top90 = ws.investors.count { it.fitScore >= 90 }
+            appendLine("Investors: ${ws.investors.size} total, $top90 rated 90%+")
+            ws.investors.take(12).forEach { inv ->
+                appendLine("- ${inv.firmName}: fit=${inv.fitScore}%, success=${inv.successRatePct}%, resp=${inv.responseStatus}, commit=${inv.commitmentStatus}")
+            }
+            val unread = ws.gmailMessages.count { it.unread && it.direction == "INBOUND" }
+            appendLine("Gmail Inbox (${ws.gmailMessages.size} synced, $unread unread):")
+            ws.gmailMessages.sortedByDescending { it.receivedAtMs }.take(6).forEach { m ->
+                appendLine("- ${m.direction} ${m.fromEmail}: \"${m.subject}\" [${m.sentimentTag}]")
+            }
+            val openTasks = ws.tasks.count { !it.completed }
+            appendLine("Open tasks: $openTasks | Autopilot actions logged: ${ws.autopilotActions.size}")
+        }
         viewModelScope.launch {
             _chatStreamingState.value = AsyncUiState.Loading
             repository.addAdvisorMessage(project.id, mode, AdvisorRole.USER, clean)
@@ -977,6 +1470,7 @@ class PitchFlowViewModel(
                     userMessage = clean,
                     project = project,
                     mode = mode,
+                    fullWorkspaceContext = fullContext,
                     onChunk = { partial -> _chatStreamingState.value = AsyncUiState.Streaming(partial) }
                 )
                 repository.addAdvisorMessage(project.id, mode, AdvisorRole.MODEL, reply)

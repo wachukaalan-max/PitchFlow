@@ -1,8 +1,12 @@
 package com.example.data
 
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
+import com.example.R
 
 enum class CardLayoutVariant {
+    IMAGE_BACKDROP,
+    CARBON_WEAVE,
     SIGNATURE_PILL,
     METAL_BRUSHED,
     EDITORIAL_SPLIT,
@@ -15,6 +19,14 @@ enum class CardLayoutVariant {
     KEYNOTE_STRIPE,
     ARCTIC_WATERMARK,
     ROYAL_FOIL
+}
+
+enum class ProjectFrameStyle {
+    TECH_CYBER,      // Tech, AI, SaaS, Software, Data, Robotics
+    CLIMATE_NATURE,  // Climate, Agri, Bio, CleanTech, Safari, Energy
+    FINTECH_GOLD,    // FinTech, Crypto, Payments, Banking, Insurance
+    HEALTH_PULSE,    // Health, MedTech, Wellness, Biotech
+    MINIMAL_LUXE     // Consumer, Design, Default
 }
 
 data class CardDesignSpec(
@@ -34,11 +46,133 @@ data class CardDesignSpec(
     val badgeText: Color,
     val borderColor: Color,
     val qrDark: Int,
-    val qrLight: Int
+    val qrLight: Int,
+    @param:DrawableRes val bgDrawableRes: Int? = null
 )
 
 object CardDesignCatalog {
     val allDesigns: List<CardDesignSpec> = listOf(
+        // === NEW V2 SIGNATURE LUXURY PACK ===
+        CardDesignSpec(
+            id = "safari_wildlife",
+            name = "Safari Wildlife",
+            styleTag = "Golden Savanna",
+            layout = CardLayoutVariant.IMAGE_BACKDROP,
+            isDark = true,
+            useMono = false,
+            bgStart = Color(0xFF1F1208),
+            bgEnd = Color(0xFF6B3410),
+            bgAccent = Color(0xFFF4A24B),
+            primaryText = Color(0xFFFFF7EB),
+            secondaryText = Color(0xFFEAC8A0),
+            accentColor = Color(0xFFF6B75E),
+            badgeBg = Color(0x441B0D04),
+            badgeText = Color(0xFFFFE4BE),
+            borderColor = Color(0x99F4A24B),
+            qrDark = 0xFF2B1406.toInt(),
+            qrLight = 0xFFFFF7EB.toInt(),
+            bgDrawableRes = R.drawable.img_card_safari
+        ),
+        CardDesignSpec(
+            id = "frosted_glass",
+            name = "Liquid Glass",
+            styleTag = "Refractive Frosted",
+            layout = CardLayoutVariant.IMAGE_BACKDROP,
+            isDark = true,
+            useMono = false,
+            bgStart = Color(0xFF0A142D),
+            bgEnd = Color(0xFF112C5E),
+            bgAccent = Color(0xFF5AE4FF),
+            primaryText = Color(0xFFFFFFFF),
+            secondaryText = Color(0xFFCDE7FF),
+            accentColor = Color(0xFF6BE8FF),
+            badgeBg = Color(0x38FFFFFF),
+            badgeText = Color(0xFFEAFBFF),
+            borderColor = Color(0x88B8ECFF),
+            qrDark = 0xFF0A1838.toInt(),
+            qrLight = 0xFFFFFFFF.toInt(),
+            bgDrawableRes = R.drawable.img_card_glass
+        ),
+        CardDesignSpec(
+            id = "botanical_velvet",
+            name = "Botanical Velvet",
+            styleTag = "Emerald & Gold",
+            layout = CardLayoutVariant.IMAGE_BACKDROP,
+            isDark = true,
+            useMono = false,
+            bgStart = Color(0xFF06271C),
+            bgEnd = Color(0xFF0B3F2D),
+            bgAccent = Color(0xFFD8BC7B),
+            primaryText = Color(0xFFF8F5EC),
+            secondaryText = Color(0xFFBFDACB),
+            accentColor = Color(0xFFE5CA8C),
+            badgeBg = Color(0x33D8BC7B),
+            badgeText = Color(0xFFF3E2B5),
+            borderColor = Color(0x88D8BC7B),
+            qrDark = 0xFF06271C.toInt(),
+            qrLight = 0xFFF8F5EC.toInt(),
+            bgDrawableRes = R.drawable.img_card_botanical
+        ),
+        CardDesignSpec(
+            id = "obsidian_gold",
+            name = "Obsidian Gold",
+            styleTag = "Kintsugi Slate",
+            layout = CardLayoutVariant.IMAGE_BACKDROP,
+            isDark = true,
+            useMono = false,
+            bgStart = Color(0xFF121316),
+            bgEnd = Color(0xFF202227),
+            bgAccent = Color(0xFFE5BD64),
+            primaryText = Color(0xFFFFFBF2),
+            secondaryText = Color(0xFFC8C5BC),
+            accentColor = Color(0xFFF0CB75),
+            badgeBg = Color(0x30E5BD64),
+            badgeText = Color(0xFFF8DDA0),
+            borderColor = Color(0xAAE5BD64),
+            qrDark = 0xFF121316.toInt(),
+            qrLight = 0xFFFFFBF2.toInt(),
+            bgDrawableRes = R.drawable.img_card_obsidian_gold
+        ),
+        CardDesignSpec(
+            id = "marble_editorial",
+            name = "Marble Editorial",
+            styleTag = "Calacatta Pearl",
+            layout = CardLayoutVariant.IMAGE_BACKDROP,
+            isDark = false,
+            useMono = false,
+            bgStart = Color(0xFFF7F5F2),
+            bgEnd = Color(0xFFEDE8E1),
+            bgAccent = Color(0xFFB58970),
+            primaryText = Color(0xFF1B1917),
+            secondaryText = Color(0xFF5A534C),
+            accentColor = Color(0xFF9E6E54),
+            badgeBg = Color(0x209E6E54),
+            badgeText = Color(0xFF6B4634),
+            borderColor = Color(0xFFD5C8BD),
+            qrDark = 0xFF1B1917.toInt(),
+            qrLight = 0xFFFAF8F5.toInt(),
+            bgDrawableRes = R.drawable.img_card_marble
+        ),
+        CardDesignSpec(
+            id = "carbon_fiber",
+            name = "Carbon Fiber",
+            styleTag = "Woven Twill",
+            layout = CardLayoutVariant.CARBON_WEAVE,
+            isDark = true,
+            useMono = true,
+            bgStart = Color(0xFF0E1014),
+            bgEnd = Color(0xFF1E222A),
+            bgAccent = Color(0xFF42F5C5),
+            primaryText = Color(0xFFF4F6F9),
+            secondaryText = Color(0xFFA0A9B8),
+            accentColor = Color(0xFF42F5C5),
+            badgeBg = Color(0x2642F5C5),
+            badgeText = Color(0xFF6FFAD4),
+            borderColor = Color(0x6642F5C5),
+            qrDark = 0xFF0E1014.toInt(),
+            qrLight = 0xFFF4F6F9.toInt()
+        ),
+        // === REFRESHED CLASSIC COLLECTION ===
         CardDesignSpec(
             id = "zest_signature",
             name = "Zest Signature",
@@ -272,7 +406,26 @@ object CardDesignCatalog {
     private val byId = allDesigns.associateBy { it.id }
 
     fun find(id: String): CardDesignSpec = byId[id] ?: allDesigns.first()
+
+    /**
+     * Picks a cohesive decorative frame style for the avatar / logo border on both cards,
+     * derived automatically from the user's top/active project's industry focus.
+     */
+    fun resolveProjectFrameStyle(industryFocus: String, projectName: String = ""): ProjectFrameStyle {
+        val haystack = "$industryFocus $projectName".lowercase()
+        return when {
+            listOf("ai", "tech", "saas", "software", "cloud", "cyber", "robot", "dev", "data", "ml", "app")
+                .any { it in haystack } -> ProjectFrameStyle.TECH_CYBER
+            listOf("climate", "agri", "eco", "solar", "energy", "green", "safari", "wildlife", "nature", "sustain", "farm")
+                .any { it in haystack } -> ProjectFrameStyle.CLIMATE_NATURE
+            listOf("fin", "bank", "pay", "insur", "wealth", "capital", "invest", "treasury", "credit")
+                .any { it in haystack } -> ProjectFrameStyle.FINTECH_GOLD
+            listOf("health", "med", "bio", "clinic", "pharma", "wellness", "care", "genom")
+                .any { it in haystack } -> ProjectFrameStyle.HEALTH_PULSE
+            else -> ProjectFrameStyle.MINIMAL_LUXE
+        }
+    }
 }
 
 fun safeCardDesignId(raw: String): String =
-    CardDesignCatalog.allDesigns.firstOrNull { it.id == raw }?.id ?: "zest_signature"
+    CardDesignCatalog.allDesigns.firstOrNull { it.id == raw }?.id ?: "safari_wildlife"

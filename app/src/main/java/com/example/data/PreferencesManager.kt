@@ -25,7 +25,10 @@ data class FounderPreferences(
     val cardCustomAccentHex: String = "", // empty = design default
     val cardEventTag: String = "", // e.g. "TechCrunch Disrupt 2026"
     val founderAvatarPath: String = "",
-    val companyLogoPath: String = ""
+    val companyLogoPath: String = "",
+    val gmailAccessToken: String = "",
+    val gmailConnectedEmail: String = "",
+    val autopilotEnabled: Boolean = true
 )
 
 class PreferencesManager(private val context: Context) {
@@ -44,6 +47,9 @@ class PreferencesManager(private val context: Context) {
         val CARD_EVENT_TAG = stringPreferencesKey("card_event_tag")
         val FOUNDER_AVATAR_PATH = stringPreferencesKey("founder_avatar_path")
         val COMPANY_LOGO_PATH = stringPreferencesKey("company_logo_path")
+        val GMAIL_ACCESS_TOKEN = stringPreferencesKey("gmail_access_token")
+        val GMAIL_CONNECTED_EMAIL = stringPreferencesKey("gmail_connected_email")
+        val AUTOPILOT_ENABLED = booleanPreferencesKey("autopilot_enabled")
     }
 
     val preferences: Flow<FounderPreferences> = context.pitchFlowDataStore.data.map { prefs ->
@@ -62,7 +68,10 @@ class PreferencesManager(private val context: Context) {
             cardCustomAccentHex = prefs[Keys.CARD_ACCENT_HEX] ?: "",
             cardEventTag = prefs[Keys.CARD_EVENT_TAG] ?: "",
             founderAvatarPath = prefs[Keys.FOUNDER_AVATAR_PATH] ?: "",
-            companyLogoPath = prefs[Keys.COMPANY_LOGO_PATH] ?: ""
+            companyLogoPath = prefs[Keys.COMPANY_LOGO_PATH] ?: "",
+            gmailAccessToken = prefs[Keys.GMAIL_ACCESS_TOKEN] ?: "",
+            gmailConnectedEmail = prefs[Keys.GMAIL_CONNECTED_EMAIL] ?: "",
+            autopilotEnabled = prefs[Keys.AUTOPILOT_ENABLED] ?: true
         )
     }
 
@@ -120,5 +129,23 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun updateCompanyLogoPath(path: String) {
         context.pitchFlowDataStore.edit { it[Keys.COMPANY_LOGO_PATH] = path }
+    }
+
+    suspend fun updateGmailSession(accessToken: String, email: String) {
+        context.pitchFlowDataStore.edit {
+            it[Keys.GMAIL_ACCESS_TOKEN] = accessToken.trim()
+            it[Keys.GMAIL_CONNECTED_EMAIL] = email.trim()
+        }
+    }
+
+    suspend fun clearGmailSession() {
+        context.pitchFlowDataStore.edit {
+            it[Keys.GMAIL_ACCESS_TOKEN] = ""
+            it[Keys.GMAIL_CONNECTED_EMAIL] = ""
+        }
+    }
+
+    suspend fun updateAutopilotEnabled(enabled: Boolean) {
+        context.pitchFlowDataStore.edit { it[Keys.AUTOPILOT_ENABLED] = enabled }
     }
 }

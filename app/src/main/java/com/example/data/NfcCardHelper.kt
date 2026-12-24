@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.app.Activity
 import android.content.Context
 import android.nfc.NdefMessage
 import android.nfc.NdefRecord
@@ -13,6 +14,11 @@ enum class NfcAvailability {
     AVAILABLE_ENABLED,
     AVAILABLE_DISABLED,
     NOT_SUPPORTED
+}
+
+enum class ShareCardMode {
+    PERSONAL,
+    BUSINESS
 }
 
 data class ScannedContact(
@@ -32,17 +38,79 @@ object NfcCardHelper {
         return if (adapter.isEnabled) NfcAvailability.AVAILABLE_ENABLED else NfcAvailability.AVAILABLE_DISABLED
     }
 
-    fun buildNdefMessage(profile: FounderProfile): NdefMessage {
-        val vCard = CardExportHelper.buildVCard(profile)
-        val vCardBytes = vCard.toByteArray(StandardCharsets.UTF_8)
-        val records = mutableListOf<NdefRecord>(
-            NdefRecord.createMime("text/vcard", vCardBytes)
-        )
-        val link = profile.pitchDeckUrl.trim().ifEmpty { profile.websiteUrl.trim() }
+    /**
+     * Activates hardware NFC reader mode cleanly when the NFC switch is ON so tapping tags/cards
+     * connects immediately while this screen is visible.
+     */
+    fun enableReaderMode(activity: Activity, onTagDiscovered: (Tag) -> Unit): Boolean {
+        val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return false
+        if (!adapter.isEnabled) return false
+        val flags = NfcAdapter.FLAG_READER_NFC_A or
+            NfcAdapter.FLAG_READER_NFC_B or
+            NfcAdapter.FLAG_READER_NFC_F or
+            NfcAdapter.FLAG_READER_NFC_V
+        return runCatching {
+            adapter.enableReaderMode(activity, { tag -> onTagDiscovered(tag) }, flags, null)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun disableReaderMode(activity: Activity) {
+        val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
+        runCatching { adapter.disableReaderMode(activity) }
+    }
+
+    /**
+     * Builds a cross-brand universal NDEF message tailored to the active card (Personal or Business).
+     * Includes:
+     * 1) URI record first (opens cleanly on iPhone background NFC tap without any app!)
+     * 2) MIME text/vcard record (imports rich contact card directly on Android & NFC readers!)
+     */
+    fun buildNdefMessage(
+        profile: FounderProfile,
+        cardMode: ShareCardMode = ShareCardMode.PERSONAL
+    ): NdefMessage {
+        val records = mutableListOf<NdefRecord>()
+        val link = when (cardMode) {
+            ShareCardMode.BUSINESS -> profile.websiteUrl.trim().ifEmpty { profile.pitchDeckUrl.trim() }
+            ShareCardMode.PERSONAL -> profile.pitchDeckUrl.trim().ifEmpty { profile.websiteUrl.trim() }
+        }
+        val vCard = buildCardVCard(profile, cardMode)
         if (link.isNotEmpty()) {
             records += NdefRecord.createUri(CardExportHelper.normalizeUrl(link))
         }
+        records += NdefRecord.createMime("text/vcard", vCard.toByteArray(StandardCharsets.UTF_8))
         return NdefMessage(records.toTypedArray())
+    }
+
+    fun buildCardVCard(profile: FounderProfile, cardMode: ShareCardMode): String {
+        return when (cardMode) {
+            ShareCardMode.PERSONAL -> CardExportHelper.buildVCard(profile)
+            ShareCardMode.BUSINESS -> {
+                val company = profile.company.trim().ifEmpty { "PitchFlow Venture" }
+                val lines = mutableListOf(
+                    "BEGIN:VCARD",
+                    "VERSION:3.0",
+                    "N:;$company;;;",
+                    "FN:$company",
+                    "ORG:$company",
+                    "X-ABShowAs:COMPANY"
+                )
+                if (profile.email.isNotBlank()) lines += "EMAIL;TYPE=WORK:${profile.email.trim()}"
+                if (profile.phone.isNotBlank()) lines += "TEL;TYPE=WORK:${profile.phone.trim()}"
+                val site = CardExportHelper.normalizeUrl(profile.websiteUrl)
+                if (site.isNotBlank()) lines += "URL:$site"
+                val note = listOf(profile.companyTagline, profile.companyMission, profile.pitchDeckUrl.takeIf { it.isNotBlank() }?.let { "Deck: ${CardExportHelper.normalizeUrl(it)}" })
+                    .filterNotNull()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\\n")
+                if (note.isNotEmpty()) lines += "NOTE:$note"
+                if (profile.location.isNotBlank()) lines += "ADR;TYPE=WORK:;;${profile.location.trim()};;;;"
+                lines += "END:VCARD"
+                lines.joinToString("\r\n")
+            }
+        }
     }
 
     fun writeNdefToTag(tag: Tag, message: NdefMessage): Result<Unit> = runCatching {

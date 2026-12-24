@@ -27,7 +27,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -67,12 +69,14 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -108,10 +112,15 @@ import com.example.data.AdvisorMessage
 import com.example.data.AdvisorMode
 import com.example.data.AdvisorRole
 import com.example.data.AsyncUiState
+import com.example.data.AutopilotActionRecord
+import com.example.data.AutopilotAuditResult
+import com.example.data.AutopilotEmailDraft
 import com.example.data.Project
 import com.example.ui.theme.ZestDanger
 import com.example.ui.theme.ZestDangerSoft
 import com.example.ui.theme.ZestInk
+import com.example.ui.theme.ZestSuccess
+import com.example.ui.theme.ZestSuccessSoft
 import com.example.ui.theme.ZestInk2
 import com.example.ui.theme.ZestLine
 import com.example.ui.theme.ZestPrimary
@@ -127,6 +136,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private enum class CoachSheetTab(val label: String) {
+    AUTOPILOT("Autopilot"),
     COACH("Pitch Coach"),
     DILIGENCE("Diligence"),
     BRIEFING("Briefing")
@@ -180,6 +190,17 @@ fun FloatingAiCoachOverlay(
     onGenerateBriefing: () -> Unit,
     onCreateProject: () -> Unit,
     onNotify: (String) -> Unit,
+    workspaceProjectsCount: Int = 0,
+    workspaceInvestorsCount: Int = 0,
+    top90Count: Int = 0,
+    gmailMessagesCount: Int = 0,
+    autopilotEnabled: Boolean = true,
+    onToggleAutopilot: (Boolean) -> Unit = {},
+    autopilotAuditState: AsyncUiState<AutopilotAuditResult> = AsyncUiState.Idle,
+    autopilotActions: List<AutopilotActionRecord> = emptyList(),
+    autopilotDrafts: List<AutopilotEmailDraft> = emptyList(),
+    onRunAutopilotAudit: () -> Unit = {},
+    onSendAutopilotDraft: (AutopilotEmailDraft) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -190,7 +211,7 @@ fun FloatingAiCoachOverlay(
         onOpenChange(false)
     }
 
-    var sheetTab by remember { mutableStateOf(CoachSheetTab.COACH) }
+    var sheetTab by remember { mutableStateOf(CoachSheetTab.AUTOPILOT) }
     var prompt by remember { mutableStateOf("") }
     var speakingMessageId by remember { mutableStateOf<String?>(null) }
 
@@ -468,7 +489,18 @@ fun FloatingAiCoachOverlay(
                         onClose = {
                             focusManager.clearFocus()
                             onOpenChange(false)
-                        }
+                        },
+                        workspaceProjectsCount = workspaceProjectsCount,
+                        workspaceInvestorsCount = workspaceInvestorsCount,
+                        top90Count = top90Count,
+                        gmailMessagesCount = gmailMessagesCount,
+                        autopilotEnabled = autopilotEnabled,
+                        onToggleAutopilot = onToggleAutopilot,
+                        autopilotAuditState = autopilotAuditState,
+                        autopilotActions = autopilotActions,
+                        autopilotDrafts = autopilotDrafts,
+                        onRunAutopilotAudit = onRunAutopilotAudit,
+                        onSendAutopilotDraft = onSendAutopilotDraft
                     )
                 }
             }
@@ -488,8 +520,11 @@ fun FloatingAiCoachOverlay(
                 bubbleSize = bubbleSizeDp,
                 liquidPhase = liquidPhase,
                 pulseScale = pulseScale,
-                isBusy = chatStreamingState is AsyncUiState.Loading || chatStreamingState is AsyncUiState.Streaming,
-                hasUnreadError = chatStreamingState is AsyncUiState.Error,
+                isBusy = chatStreamingState is AsyncUiState.Loading ||
+                    chatStreamingState is AsyncUiState.Streaming ||
+                    autopilotAuditState is AsyncUiState.Loading,
+                hasUnreadError = chatStreamingState is AsyncUiState.Error ||
+                    autopilotAuditState is AsyncUiState.Error,
                 onClick = { onOpenChange(true) }
             )
         }
@@ -645,7 +680,18 @@ private fun CoachHoverPanelContent(
     onSend: (String) -> Unit,
     onGenerateBriefing: () -> Unit,
     onCreateProject: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    workspaceProjectsCount: Int,
+    workspaceInvestorsCount: Int,
+    top90Count: Int,
+    gmailMessagesCount: Int,
+    autopilotEnabled: Boolean,
+    onToggleAutopilot: (Boolean) -> Unit,
+    autopilotAuditState: AsyncUiState<AutopilotAuditResult>,
+    autopilotActions: List<AutopilotActionRecord>,
+    autopilotDrafts: List<AutopilotEmailDraft>,
+    onRunAutopilotAudit: () -> Unit,
+    onSendAutopilotDraft: (AutopilotEmailDraft) -> Unit
 ) {
     val thread = remember(advisorMessages, activeProject?.id, activeMode) {
         if (activeProject == null) emptyList()
@@ -657,7 +703,7 @@ private fun CoachHoverPanelContent(
     val streamingText = (chatStreamingState as? AsyncUiState.Streaming)?.text.orEmpty()
 
     LaunchedEffect(thread.size, streamingText.length, sheetTab) {
-        if (sheetTab != CoachSheetTab.BRIEFING) {
+        if (sheetTab == CoachSheetTab.COACH || sheetTab == CoachSheetTab.DILIGENCE) {
             val count = thread.size + if (chatStreamingState is AsyncUiState.Streaming || chatStreamingState is AsyncUiState.Loading) 1 else 0
             if (count > 0) {
                 runCatching { listState.animateScrollToItem(count - 1) }
@@ -728,6 +774,7 @@ private fun CoachHoverPanelContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -742,6 +789,24 @@ private fun CoachHoverPanelContent(
         }
 
         Spacer(Modifier.height(6.dp))
+
+        if (sheetTab == CoachSheetTab.AUTOPILOT) {
+            AutopilotPanelContent(
+                projectsCount = workspaceProjectsCount,
+                investorsCount = workspaceInvestorsCount,
+                top90Count = top90Count,
+                gmailMessagesCount = gmailMessagesCount,
+                autopilotEnabled = autopilotEnabled,
+                onToggleAutopilot = onToggleAutopilot,
+                auditState = autopilotAuditState,
+                actions = autopilotActions,
+                drafts = autopilotDrafts,
+                onRunAudit = onRunAutopilotAudit,
+                onSendDraft = onSendAutopilotDraft,
+                modifier = Modifier.weight(1f)
+            )
+            return@Column
+        }
 
         if (sheetTab == CoachSheetTab.BRIEFING) {
             BriefingPanelContent(
@@ -1099,3 +1164,314 @@ private fun BriefingPanelContent(
         }
     }
 }
+
+@Composable
+private fun AutopilotPanelContent(
+    projectsCount: Int,
+    investorsCount: Int,
+    top90Count: Int,
+    gmailMessagesCount: Int,
+    autopilotEnabled: Boolean,
+    onToggleAutopilot: (Boolean) -> Unit,
+    auditState: AsyncUiState<AutopilotAuditResult>,
+    actions: List<AutopilotActionRecord>,
+    drafts: List<AutopilotEmailDraft>,
+    onRunAudit: () -> Unit,
+    onSendDraft: (AutopilotEmailDraft) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item(key = "autopilot_hero") {
+            ZestInverseCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Full AI Autopilot",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (autopilotEnabled) {
+                                "Sees your whole app & Gmail. Automatically updates stages, scores, tasks, and drafts."
+                            } else {
+                                "Paused. Toggle on to let AI apply edits and drafts across your workspace."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.80f)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = autopilotEnabled,
+                        onCheckedChange = onToggleAutopilot,
+                        modifier = Modifier.testTag("ai_autopilot_toggle_switch")
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AutopilotMetricChip(label = "Projects", value = projectsCount.toString(), modifier = Modifier.weight(1f))
+                    AutopilotMetricChip(label = "Investors", value = investorsCount.toString(), modifier = Modifier.weight(1f))
+                    AutopilotMetricChip(label = "90%+", value = top90Count.toString(), modifier = Modifier.weight(1f))
+                    AutopilotMetricChip(label = "Gmail", value = gmailMessagesCount.toString(), modifier = Modifier.weight(1f))
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                ZestPillButton(
+                    text = if (auditState is AsyncUiState.Loading) "Auditing Workspace…" else "Run Full Autopilot Audit",
+                    icon = Icons.Rounded.AutoAwesome,
+                    enabled = auditState !is AsyncUiState.Loading,
+                    onClick = onRunAudit,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "ai_run_autopilot_audit_btn"
+                )
+            }
+        }
+
+        if (auditState is AsyncUiState.Loading) {
+            item(key = "autopilot_loading") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ZestSurface2,
+                    border = BorderStroke(1.dp, ZestPrimary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = ZestPrimary)
+                        Text(
+                            text = "Inspecting projects, attached docs, investor stages, tasks, and Gmail inbox…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk
+                        )
+                    }
+                }
+            }
+        } else if (auditState is AsyncUiState.Error) {
+            item(key = "autopilot_error") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ZestDangerSoft,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = auditState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestDanger,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        } else if (auditState is AsyncUiState.Success) {
+            item(key = "autopilot_summary") {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ZestSuccessSoft.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, ZestSuccess.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "Executive Summary",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ZestSuccess
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = auditState.data.executiveSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk
+                        )
+                    }
+                }
+            }
+        }
+
+        if (drafts.isNotEmpty()) {
+            item(key = "autopilot_drafts_header") {
+                Text(
+                    text = "Ready-to-Send Gmail Drafts (${drafts.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ZestInk
+                )
+            }
+            items(drafts, key = { "draft_${it.toEmail}_${it.subject.hashCode()}" }) { draft ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ZestSurface2,
+                    border = BorderStroke(1.dp, ZestPrimary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "${draft.investorName} · ${draft.toEmail}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZestPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = draft.subject,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ZestInk
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = draft.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk2,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (draft.reason.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Why: ${draft.reason}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestInk2
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        ZestPillButton(
+                            text = "Send via Gmail",
+                            icon = Icons.AutoMirrored.Rounded.Send,
+                            onClick = { onSendDraft(draft) },
+                            testTag = "ai_send_draft_btn"
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "autopilot_actions_header") {
+            Text(
+                text = "Applied Actions Log (${actions.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = ZestInk
+            )
+        }
+        if (actions.isEmpty()) {
+            item(key = "autopilot_actions_empty") {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ZestSurface2,
+                    border = BorderStroke(1.dp, ZestLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No autopilot edits logged yet. Tap \"Run Full Autopilot Audit\" to scan your projects, investors, and Gmail inbox.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        } else {
+            items(actions.take(20), key = { it.id.ifBlank { "${it.actionType}_${it.summary.hashCode()}" } }) { act ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ZestSurface2,
+                    border = BorderStroke(1.dp, ZestLine),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = act.actionType.replace("_", " "),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ZestPrimary
+                            )
+                            if (act.targetLabel.isNotBlank()) {
+                                Text(
+                                    text = act.targetLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ZestInk2,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = act.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = ZestInk
+                        )
+                        if (act.detail.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = act.detail,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestInk2
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutopilotMetricChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.14f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

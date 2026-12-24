@@ -15,6 +15,15 @@ enum class MeetingStatus { SCHEDULED, COMPLETED, CANCELLED }
 enum class TaskPriority { HIGH, MEDIUM, LOW }
 enum class AdvisorMode { DILIGENCE, COACH }
 enum class AdvisorRole { USER, MODEL }
+enum class AutopilotActionType {
+    UPDATE_STAGE,
+    UPDATE_SCORE,
+    UPDATE_CONTACT,
+    CREATE_TASK,
+    DRAFT_EMAIL,
+    ADD_NOTE,
+    FIX_PROJECT
+}
 
 fun safeStageKind(raw: String): StageKind = enumValues<StageKind>().firstOrNull { it.name == raw } ?: StageKind.OPEN
 fun safeCommitmentStatus(raw: String): CommitmentStatus = enumValues<CommitmentStatus>().firstOrNull { it.name == raw } ?: CommitmentStatus.NONE
@@ -41,6 +50,9 @@ data class Project(
     val investmentMemo: String = "",
     val followUpSlaDays: Long = 5L,
     val archived: Boolean = false,
+    val attachedFileNames: String = "",
+    val attachedDocsSummary: String = "",
+    val attachedImageCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -84,6 +96,10 @@ data class Investor(
     val doNotContact: Boolean = false,
     val notesSummary: String = "",
     val sourceLabel: String = "Manual",
+    val phone: String = "",
+    val linkedinUrl: String = "",
+    val successRatePct: Long = 0L,
+    val warmIntroAngle: String = "",
     val lastContactedAt: Timestamp? = null,
     val repliedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -223,6 +239,42 @@ data class DncEntry(
 
 @Keep
 @IgnoreExtraProperties
+data class GmailMessageRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val gmailMessageId: String = "",
+    val gmailThreadId: String = "",
+    val fromEmail: String = "",
+    val fromName: String = "",
+    val toEmail: String = "",
+    val subject: String = "",
+    val snippet: String = "",
+    val bodyPreview: String = "",
+    val direction: String = "INBOUND", // INBOUND | OUTBOUND
+    val matchedInvestorId: String = "",
+    val matchedInvestorName: String = "",
+    val unread: Boolean = false,
+    val receivedAtMs: Long = 0L,
+    val sentimentTag: String = "NEUTRAL", // POSITIVE | QUESTION | PASS | OOO | NEUTRAL
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AutopilotActionRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val projectId: String = "",
+    val actionType: String = AutopilotActionType.ADD_NOTE.name,
+    val targetLabel: String = "",
+    val summary: String = "",
+    val detail: String = "",
+    val applied: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class FounderProfile(
     @DocumentId val id: String = "main",
     val userId: String = "",
@@ -237,10 +289,21 @@ data class FounderProfile(
     val xHandle: String = "",
     val location: String = "",
     val tagline: String = "",
-    val selectedCardDesignId: String = "zest_signature",
+    val founderBio: String = "",
+    val goals: String = "",
+    val companyTagline: String = "",
+    val companyMission: String = "",
+    val selectedCardDesignId: String = "safari_wildlife",
+    val businessCardDesignId: String = "frosted_glass",
     val showQrOnCard: Boolean = true,
     val nfcChipEnabled: Boolean = true,
     val onboardingCompleted: Boolean = false,
+    val termsAccepted: Boolean = false,
+    val termsAcceptedAtMs: Long = 0L,
+    val gmailConnected: Boolean = false,
+    val gmailEmail: String = "",
+    val founderAvatarThumbB64: String = "",
+    val companyLogoThumbB64: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -250,19 +313,123 @@ data class AiInvestorMatch(
     val contactName: String,
     val role: String,
     val emailHint: String,
+    val phone: String = "",
+    val linkedinUrl: String = "",
     val websiteUrl: String,
     val industryFocus: String,
     val pastInvestments: String,
     val checkSizeRange: String,
     val geography: String,
     val fitScore: Int,
+    val successRatePct: Int = fitScore,
     val thesisScore: Int,
     val stageScore: Int,
     val checkSizeScore: Int,
     val geographyScore: Int,
     val rationale: String,
+    val warmIntroAngle: String = "",
     val stageFocus: String,
+    val webVerified: Boolean = false,
     val alreadyTracked: Boolean = false
+)
+
+data class ProjectAttachmentDraft(
+    val fileName: String,
+    val mimeType: String,
+    val extractedSnippet: String,
+    val uriString: String,
+    val isImage: Boolean = false
+)
+
+data class ProjectSuggestion(
+    val suggestedName: String,
+    val industryFocus: String,
+    val thesisSummary: String,
+    val tractionSummary: String,
+    val roundType: String = "Seed"
+)
+
+data class AutopilotAuditResult(
+    val executiveSummary: String,
+    val appliedActions: List<AutopilotProposedAction>,
+    val draftEmails: List<AutopilotEmailDraft> = emptyList()
+)
+
+data class AutopilotProposedAction(
+    val type: String,
+    val investorId: String = "",
+    val investorName: String = "",
+    val projectId: String = "",
+    val value: String = "",
+    val secondaryValue: String = "",
+    val reason: String = ""
+)
+
+data class AutopilotEmailDraft(
+    val toEmail: String,
+    val investorName: String,
+    val subject: String,
+    val body: String,
+    val reason: String
+)
+
+enum class PerkCategory(val label: String) {
+    SAMPLE("Free Samples"),
+    HARDWARE_PART("Hardware Parts"),
+    DEV_KIT("Dev Kits"),
+    DONATION("Donations"),
+    GIVEAWAY("Giveaways"),
+    CLOUD_CREDITS("Credits & SaaS")
+}
+
+enum class PerkLeadStatus(val label: String) {
+    SAVED("Saved"),
+    REQUESTED("Requested"),
+    REPLIED("Replied"),
+    RECEIVED("Received")
+}
+
+fun safePerkCategory(raw: String): PerkCategory =
+    enumValues<PerkCategory>().firstOrNull { it.name == raw } ?: PerkCategory.SAMPLE
+
+fun safePerkLeadStatus(raw: String): PerkLeadStatus =
+    enumValues<PerkLeadStatus>().firstOrNull { it.name == raw } ?: PerkLeadStatus.SAVED
+
+@Keep
+@IgnoreExtraProperties
+data class PerkLead(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val projectId: String = "",
+    val companyName: String = "",
+    val itemOffered: String = "",
+    val category: String = PerkCategory.SAMPLE.name,
+    val donorType: String = "Growing Company",
+    val email: String = "",
+    val phone: String = "",
+    val websiteUrl: String = "",
+    val tiktokHandle: String = "",
+    val instagramHandle: String = "",
+    val xHandle: String = "",
+    val claimChancePct: Long = 75L,
+    val fitReason: String = "",
+    val emailSubject: String = "",
+    val emailBody: String = "",
+    val tiktokMessage: String = "",
+    val instagramMessage: String = "",
+    val xMessage: String = "",
+    val status: String = PerkLeadStatus.SAVED.name,
+    val webVerified: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class PerkOutreachPack(
+    val emailSubject: String,
+    val emailBody: String,
+    val tiktokMessage: String,
+    val instagramMessage: String,
+    val xMessage: String
 )
 
 sealed interface AsyncUiState<out T> {

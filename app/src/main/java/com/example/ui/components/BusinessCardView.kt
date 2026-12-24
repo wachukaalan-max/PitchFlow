@@ -817,6 +817,38 @@ private fun CardArtworkBackdrop(design: CardDesignSpec, initial: String) {
                     style = Stroke(width = 2.4f)
                 )
             }
+            CardLayoutVariant.IMAGE_BACKDROP -> {
+                drawRoundRect(
+                    color = design.accentColor.copy(alpha = 0.35f),
+                    topLeft = Offset(14f, 14f),
+                    size = Size(size.width - 28f, size.height - 28f),
+                    cornerRadius = CornerRadius(22f, 22f),
+                    style = Stroke(width = 1.6f)
+                )
+            }
+            CardLayoutVariant.CARBON_WEAVE -> {
+                val cell = 14f
+                var row = 0
+                var y = 0f
+                while (y < size.height) {
+                    var x = if (row % 2 == 0) 0f else cell / 2f
+                    while (x < size.width) {
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.055f),
+                            topLeft = Offset(x, y),
+                            size = Size(cell * 0.55f, cell * 0.55f)
+                        )
+                        x += cell
+                    }
+                    row++
+                    y += cell
+                }
+                drawRect(
+                    color = design.accentColor.copy(alpha = 0.32f),
+                    topLeft = Offset(0f, size.height - 6f),
+                    size = Size(size.width, 6f)
+                )
+            }
         }
     }
     if (design.layout == CardLayoutVariant.ARCTIC_WATERMARK) {

@@ -285,6 +285,56 @@ object CardExportHelper {
                 canvas.drawRect(0f, 0f, w, 34f, rib)
                 canvas.drawRect(0f, h - 34f, w, h, rib)
             }
+            CardLayoutVariant.IMAGE_BACKDROP -> {
+                val resId = design.bgDrawableRes
+                if (resId != null) {
+                    runCatching {
+                        val bmp = android.graphics.BitmapFactory.decodeResource(context.resources, resId)
+                        if (bmp != null) {
+                            canvas.drawBitmap(bmp, null, cardRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                            bmp.recycle()
+                        }
+                    }
+                    val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = LinearGradient(
+                            0f, 0f, w, h,
+                            if (design.isDark) android.graphics.Color.argb(150, 8, 10, 16) else android.graphics.Color.argb(120, 255, 255, 255),
+                            if (design.isDark) android.graphics.Color.argb(200, 8, 10, 16) else android.graphics.Color.argb(175, 245, 246, 250),
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(cardRect, scrim)
+                }
+                val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = design.accentColor.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 5f
+                    alpha = 110
+                }
+                canvas.drawRoundRect(RectF(44f, 44f, w - 44f, h - 44f), 48f, 48f, inner)
+            }
+            CardLayoutVariant.CARBON_WEAVE -> {
+                val cell = 36f
+                val weave = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = android.graphics.Color.argb(16, 255, 255, 255)
+                }
+                var row = 0
+                var y = 0f
+                while (y < h) {
+                    var x = if (row % 2 == 0) 0f else cell / 2f
+                    while (x < w) {
+                        canvas.drawRect(x, y, x + cell * 0.55f, y + cell * 0.55f, weave)
+                        x += cell
+                    }
+                    row++
+                    y += cell
+                }
+                val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = design.accentColor.toArgb()
+                    alpha = 110
+                }
+                canvas.drawRect(0f, h - 18f, w, h, bar)
+            }
         }
 
         // Border stroke

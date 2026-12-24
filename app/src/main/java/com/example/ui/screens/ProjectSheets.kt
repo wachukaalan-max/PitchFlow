@@ -1,53 +1,86 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AnalyticsEngine
+import com.example.data.AsyncUiState
 import com.example.data.Investor
 import com.example.data.PipelineStage
 import com.example.data.Project
+import com.example.data.ProjectAttachmentDraft
+import com.example.data.ProjectFileHelper
 import com.example.data.ProjectFundsSummary
+import com.example.data.ProjectSuggestion
+import com.example.ui.theme.ZestSurface2
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestFilterPill
 import com.example.ui.components.ZestOutlinedPillButton
@@ -316,9 +349,12 @@ fun EditProjectSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CreateProjectSheet(
+    projectSuggestionState: AsyncUiState<ProjectSuggestion> = AsyncUiState.Idle,
+    onSuggestProject: (String, List<ProjectAttachmentDraft>, List<Bitmap>) -> Unit = { _, _, _ -> },
+    onClearSuggestion: () -> Unit = {},
     onCreate: (
         name: String,
         roundType: String,
@@ -329,10 +365,17 @@ fun CreateProjectSheet(
         geography: String,
         thesisSummary: String,
         tractionSummary: String,
-        followUpSlaDays: Long
+        followUpSlaDays: Long,
+        attachedFileNames: String,
+        attachedDocsSummary: String,
+        attachedImageCount: Long
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) } // 0: Files & Docs, 1: Name & Round, 2: Thesis & Launch
+
     var name by remember { mutableStateOf("") }
     var roundType by remember { mutableStateOf("Seed") }
     var targetText by remember { mutableStateOf("1500000") }
@@ -341,12 +384,54 @@ fun CreateProjectSheet(
     var geography by remember { mutableStateOf("US & Europe") }
     var thesis by remember { mutableStateOf("") }
     var traction by remember { mutableStateOf("") }
+    var docNotes by remember { mutableStateOf("") }
     var slaText by remember { mutableStateOf("5") }
     val rounds = listOf("Pre-Seed", "Seed", "Bridge", "Series A")
 
+    val attachments = remember { mutableStateListOf<ProjectAttachmentDraft>() }
+    val previewBitmaps = remember { mutableStateListOf<Bitmap>() }
+
+    val docPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    uris.map { ProjectFileHelper.inspectAttachment(context, it) }
+                }
+                attachments.addAll(loaded)
+            }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val loadedMeta = withContext(Dispatchers.IO) {
+                    uris.map { ProjectFileHelper.inspectAttachment(context, it) }
+                }
+                val loadedBmps = withContext(Dispatchers.IO) {
+                    uris.take(3).mapNotNull { ProjectFileHelper.loadScaledBitmap(context, it.toString(), 640) }
+                }
+                attachments.addAll(loadedMeta)
+                previewBitmaps.addAll(loadedBmps)
+            }
+        }
+    }
+
+    LaunchedEffect(projectSuggestionState) {
+        if (projectSuggestionState is AsyncUiState.Success) {
+            val s = projectSuggestionState.data
+            if (s.suggestedName.isNotBlank()) name = s.suggestedName
+            if (s.roundType.isNotBlank()) roundType = s.roundType
+            if (s.industryFocus.isNotBlank()) industry = s.industryFocus
+            if (s.thesisSummary.isNotBlank()) thesis = s.thesisSummary
+            if (s.tractionSummary.isNotBlank()) traction = s.tractionSummary
+            onClearSuggestion()
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         containerColor = ZestSurface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
@@ -358,46 +443,242 @@ fun CreateProjectSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Create Fundraising Project", style = MaterialTheme.typography.headlineSmall, color = ZestInk)
-            OutlinedTextField(name, { name = it }, label = { Text("Project / Startup Name") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-            Text("Round Type", style = MaterialTheme.typography.labelMedium, color = ZestInk2)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rounds.forEach { r -> ZestFilterPill(label = r, selected = roundType == r, onClick = { roundType = r }) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when (step) {
+                            0 -> "Add Project Files"
+                            1 -> "Name & Target Round"
+                            else -> "Story & Launch"
+                        },
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ZestInk
+                    )
+                    Text(
+                        text = "Step ${step + 1} of 3 · Powers convincing AI outreach",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZestInk2
+                    )
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text("Close") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(targetText, { targetText = it }, label = { Text("Target Raise") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(2f))
-                OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
-            }
-            OutlinedTextField(industry, { industry = it }, label = { Text("Industry Focus (e.g., B2B AI, FinTech)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(geography, { geography = it }, label = { Text("Geography") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(2f))
-                OutlinedTextField(slaText, { slaText = it.filter(Char::isDigit).take(2) }, label = { Text("SLA Days") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
-            }
-            OutlinedTextField(thesis, { thesis = it }, label = { Text("Thesis & Product Summary") }, minLines = 2, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(traction, { traction = it }, label = { Text("Key Traction (MRR, users, growth)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ZestOutlinedPillButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f))
-                ZestPillButton(
-                    text = "Create Project",
-                    enabled = name.isNotBlank(),
-                    onClick = {
-                        onCreate(
-                            name.trim(),
-                            roundType,
-                            targetText.replace(",", "").toDoubleOrNull() ?: 0.0,
-                            currency.ifBlank { "USD" },
-                            industry.trim(),
-                            roundType,
-                            geography.trim().ifBlank { "Global" },
-                            thesis.trim(),
-                            traction.trim(),
-                            slaText.toLongOrNull()?.coerceIn(1L, 90L) ?: 5L
+
+            LinearProgressIndicator(
+                progress = { (step + 1) / 3f },
+                color = ZestPrimary,
+                trackColor = ZestPrimarySoft,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+            )
+
+            when (step) {
+                0 -> {
+                    Text(
+                        text = "Upload pitch decks, PDFs, notes, or product images. AI can optionally read them to suggest a project name and tailor investor emails.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { docPicker.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                                .testTag("create_project_add_files_btn")
+                        ) {
+                            Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Documents")
+                        }
+                        OutlinedButton(
+                            onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 50.dp)
+                                .testTag("create_project_add_images_btn")
+                        ) {
+                            Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Images")
+                        }
+                    }
+
+                    if (attachments.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            attachments.forEachIndexed { idx, att ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = ZestSurface2,
+                                    border = BorderStroke(1.dp, ZestLine)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = att.fileName.take(26),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ZestInk
+                                        )
+                                        IconButton(
+                                            onClick = { attachments.removeAt(idx) },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Remove file", modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = docNotes,
+                        onValueChange = { docNotes = it },
+                        label = { Text("Project documentation / key facts") },
+                        placeholder = { Text("Describe the product, problem, metrics, or paste deck notes…") },
+                        minLines = 3,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = { onSuggestProject(docNotes, attachments.toList(), previewBitmaps.toList()) },
+                        enabled = projectSuggestionState !is AsyncUiState.Loading && (attachments.isNotEmpty() || docNotes.isNotBlank()),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, ZestPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("create_project_ai_suggest_btn")
+                    ) {
+                        if (projectSuggestionState is AsyncUiState.Loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = ZestPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("AI analyzing files…", color = ZestPrimary)
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ZestPrimary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("AI Suggest Name from Files", color = ZestPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    if (projectSuggestionState is AsyncUiState.Error) {
+                        Text(
+                            text = projectSuggestionState.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZestDanger
                         )
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1.4f),
-                    testTag = "confirm_create_project_button"
-                )
+                    }
+                }
+                1 -> {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Project / Startup Name") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("create_project_name_input")
+                    )
+                    Text("Round Type", style = MaterialTheme.typography.labelMedium, color = ZestInk2)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rounds.forEach { r -> ZestFilterPill(label = r, selected = roundType == r, onClick = { roundType = r }) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(targetText, { targetText = it }, label = { Text("Target Raise") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(2f))
+                        OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Currency") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
+                    }
+                    OutlinedTextField(industry, { industry = it }, label = { Text("Industry Focus (e.g., B2B AI, Climate, FinTech)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(geography, { geography = it }, label = { Text("Geography") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(2f))
+                        OutlinedTextField(slaText, { slaText = it.filter(Char::isDigit).take(2) }, label = { Text("SLA Days") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f))
+                    }
+                }
+                else -> {
+                    OutlinedTextField(thesis, { thesis = it }, label = { Text("Thesis & Product Summary") }, minLines = 3, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(traction, { traction = it }, label = { Text("Key Traction (MRR, users, growth)") }, minLines = 2, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    if (attachments.isNotEmpty() || docNotes.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ZestPrimarySoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Attaching ${attachments.size} file(s)/image(s) to power AI outreach emails and investor matching.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (step > 0) {
+                    ZestOutlinedPillButton("Back", onClick = { step-- }, modifier = Modifier.weight(1f))
+                } else {
+                    ZestOutlinedPillButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f))
+                }
+                if (step < 2) {
+                    ZestPillButton(
+                        text = if (step == 0) "Next: Name & Round" else "Next: Story",
+                        onClick = { step++ },
+                        modifier = Modifier.weight(1.4f),
+                        testTag = "create_project_next_btn"
+                    )
+                } else {
+                    ZestPillButton(
+                        text = "Launch Project",
+                        enabled = name.isNotBlank(),
+                        onClick = {
+                            val docsSummary = buildString {
+                                if (docNotes.isNotBlank()) appendLine(docNotes.trim())
+                                attachments.forEach { a ->
+                                    if (a.extractedSnippet.isNotBlank()) {
+                                        appendLine("[${a.fileName}] ${a.extractedSnippet.take(600)}")
+                                    }
+                                }
+                            }.trim()
+                            onCreate(
+                                name.trim(),
+                                roundType,
+                                targetText.replace(",", "").toDoubleOrNull() ?: 0.0,
+                                currency.ifBlank { "USD" },
+                                industry.trim(),
+                                roundType,
+                                geography.trim().ifBlank { "Global" },
+                                thesis.trim(),
+                                traction.trim(),
+                                slaText.toLongOrNull()?.coerceIn(1L, 90L) ?: 5L,
+                                attachments.joinToString(", ") { it.fileName },
+                                docsSummary.take(4000),
+                                attachments.count { it.isImage }.toLong()
+                            )
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1.4f),
+                        testTag = "confirm_create_project_button"
+                    )
+                }
             }
         }
     }

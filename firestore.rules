@@ -49,6 +49,10 @@ service cloud.firestore {
       return !(field in data) || data[field] is bool;
     }
 
+    function isOptInt(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
     function isValidProject(data, userId) {
       return data.userId == userId &&
         isStr(data.name, 1, 120) &&
@@ -63,6 +67,9 @@ service cloud.firestore {
         isStr(data.investmentMemo, 0, 20000) &&
         data.followUpSlaDays is int && data.followUpSlaDays >= 1 && data.followUpSlaDays <= 90 &&
         isOptBool(data, 'archived') &&
+        isOptStr(data, 'attachedFileNames', 1000) &&
+        isOptStr(data, 'attachedDocsSummary', 6000) &&
+        isOptInt(data, 'attachedImageCount', 0, 100) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -100,6 +107,10 @@ service cloud.firestore {
         data.doNotContact is bool &&
         isStr(data.notesSummary, 0, 4000) &&
         isStr(data.sourceLabel, 0, 200) &&
+        isOptStr(data, 'phone', 60) &&
+        isOptStr(data, 'linkedinUrl', 300) &&
+        isOptInt(data, 'successRatePct', 0, 100) &&
+        isOptStr(data, 'warmIntroAngle', 500) &&
         isOptTs(data, 'lastContactedAt') &&
         isOptTs(data, 'repliedAt') &&
         isValidTimestamp(data.createdAt) &&
@@ -213,6 +224,62 @@ service cloud.firestore {
         isValidTimestamp(data.createdAt);
     }
 
+    function isValidGmailMessage(data, userId) {
+      return data.userId == userId &&
+        isStr(data.gmailMessageId, 1, 120) &&
+        isStr(data.gmailThreadId, 0, 120) &&
+        isStr(data.fromEmail, 0, 200) &&
+        isStr(data.fromName, 0, 140) &&
+        isStr(data.toEmail, 0, 200) &&
+        isStr(data.subject, 0, 300) &&
+        isStr(data.snippet, 0, 600) &&
+        isStr(data.bodyPreview, 0, 4000) &&
+        data.direction in ['INBOUND', 'OUTBOUND'] &&
+        isStr(data.matchedInvestorId, 0, 128) &&
+        isStr(data.matchedInvestorName, 0, 140) &&
+        data.unread is bool &&
+        data.receivedAtMs is int && data.receivedAtMs >= 0 &&
+        data.sentimentTag in ['POSITIVE', 'QUESTION', 'PASS', 'OOO', 'NEUTRAL'] &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAutopilotAction(data, userId) {
+      return data.userId == userId &&
+        isStr(data.projectId, 0, 128) &&
+        isStr(data.actionType, 1, 40) &&
+        isStr(data.targetLabel, 0, 140) &&
+        isStr(data.summary, 1, 300) &&
+        isStr(data.detail, 0, 2000) &&
+        data.applied is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPerkLead(data, userId) {
+      return data.userId == userId &&
+        isStr(data.projectId, 0, 128) &&
+        isStr(data.companyName, 1, 140) &&
+        isStr(data.itemOffered, 0, 240) &&
+        data.category in ['SAMPLE', 'HARDWARE_PART', 'DEV_KIT', 'DONATION', 'GIVEAWAY', 'CLOUD_CREDITS'] &&
+        isStr(data.donorType, 0, 60) &&
+        isStr(data.email, 0, 200) &&
+        isStr(data.phone, 0, 60) &&
+        isStr(data.websiteUrl, 0, 400) &&
+        isStr(data.tiktokHandle, 0, 100) &&
+        isStr(data.instagramHandle, 0, 100) &&
+        isStr(data.xHandle, 0, 100) &&
+        data.claimChancePct is int && data.claimChancePct >= 0 && data.claimChancePct <= 100 &&
+        isStr(data.fitReason, 0, 800) &&
+        isStr(data.emailSubject, 0, 240) &&
+        isStr(data.emailBody, 0, 4000) &&
+        isStr(data.tiktokMessage, 0, 1000) &&
+        isStr(data.instagramMessage, 0, 1000) &&
+        isStr(data.xMessage, 0, 500) &&
+        data.status in ['SAVED', 'REQUESTED', 'REPLIED', 'RECEIVED'] &&
+        data.webVerified is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     function isValidProfile(data, userId) {
       return data.userId == userId &&
         isStr(data.fullName, 0, 120) &&
@@ -226,10 +293,21 @@ service cloud.firestore {
         isStr(data.xHandle, 0, 100) &&
         isStr(data.location, 0, 120) &&
         isStr(data.tagline, 0, 240) &&
-        data.selectedCardDesignId in ['zest_signature', 'obsidian_metal', 'alabaster_editorial', 'cobalt_glass', 'sunset_founder', 'emerald_ledger', 'brutalist_mono', 'aurora_mesh', 'terminal_dev', 'crimson_keynote', 'arctic_minimal', 'royal_foil'] &&
+        isOptStr(data, 'founderBio', 1500) &&
+        isOptStr(data, 'goals', 1500) &&
+        isOptStr(data, 'companyTagline', 240) &&
+        isOptStr(data, 'companyMission', 1000) &&
+        data.selectedCardDesignId in ['safari_wildlife', 'frosted_glass', 'botanical_velvet', 'obsidian_gold', 'marble_editorial', 'carbon_fiber', 'zest_signature', 'obsidian_metal', 'alabaster_editorial', 'cobalt_glass', 'sunset_founder', 'emerald_ledger', 'brutalist_mono', 'aurora_mesh', 'terminal_dev', 'crimson_keynote', 'arctic_minimal', 'royal_foil'] &&
+        isOptStr(data, 'businessCardDesignId', 40) &&
         data.showQrOnCard is bool &&
         data.nfcChipEnabled is bool &&
         data.onboardingCompleted is bool &&
+        isOptBool(data, 'termsAccepted') &&
+        isOptInt(data, 'termsAcceptedAtMs', 0, 9999999999999) &&
+        isOptBool(data, 'gmailConnected') &&
+        isOptStr(data, 'gmailEmail', 200) &&
+        isOptStr(data, 'founderAvatarThumbB64', 85000) &&
+        isOptStr(data, 'companyLogoThumbB64', 85000) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -240,13 +318,13 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(projectId);
         allow create: if isOwner(userId) && isValidId(projectId) &&
           incoming().keys().hasAll(['userId', 'name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'attachedFileNames', 'attachedDocsSummary', 'attachedImageCount', 'createdAt', 'updatedAt']) &&
           isValidProject(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(projectId) &&
           isValidProject(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'roundType', 'targetRaise', 'currency', 'industryFocus', 'stage', 'geography', 'thesisSummary', 'tractionSummary', 'investmentMemo', 'followUpSlaDays', 'archived', 'attachedFileNames', 'attachedDocsSummary', 'attachedImageCount', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(projectId);
       }
 
@@ -271,14 +349,14 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(investorId);
         allow create: if isOwner(userId) && isValidId(investorId) &&
           incoming().keys().hasAll(['userId', 'projectId', 'firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'projectId', 'firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'lastContactedAt', 'repliedAt', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'phone', 'linkedinUrl', 'successRatePct', 'warmIntroAngle', 'lastContactedAt', 'repliedAt', 'createdAt', 'updatedAt']) &&
           isValidInvestor(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(investorId) &&
           isValidInvestor(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().projectId == existing().projectId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'lastContactedAt', 'repliedAt', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['firmName', 'contactName', 'email', 'role', 'websiteUrl', 'industryFocus', 'pastInvestments', 'checkSizeRange', 'geography', 'fitScore', 'fitRationale', 'stageId', 'commitmentStatus', 'commitmentAmount', 'responseStatus', 'doNotContact', 'notesSummary', 'sourceLabel', 'phone', 'linkedinUrl', 'successRatePct', 'warmIntroAngle', 'lastContactedAt', 'repliedAt', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(investorId);
       }
 
@@ -398,18 +476,54 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(dncId);
       }
 
+      match /gmailMessages/{msgId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(msgId);
+        allow create, update: if isOwner(userId) && isValidId(msgId) &&
+          incoming().keys().hasAll(['userId', 'gmailMessageId', 'gmailThreadId', 'fromEmail', 'fromName', 'toEmail', 'subject', 'snippet', 'bodyPreview', 'direction', 'matchedInvestorId', 'matchedInvestorName', 'unread', 'receivedAtMs', 'sentimentTag', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'gmailMessageId', 'gmailThreadId', 'fromEmail', 'fromName', 'toEmail', 'subject', 'snippet', 'bodyPreview', 'direction', 'matchedInvestorId', 'matchedInvestorName', 'unread', 'receivedAtMs', 'sentimentTag', 'createdAt']) &&
+          isValidGmailMessage(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(msgId);
+      }
+
+      match /autopilotActions/{actionId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(actionId);
+        allow create: if isOwner(userId) && isValidId(actionId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'actionType', 'targetLabel', 'summary', 'detail', 'applied', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'actionType', 'targetLabel', 'summary', 'detail', 'applied', 'createdAt']) &&
+          isValidAutopilotAction(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(actionId);
+      }
+
+      match /perkLeads/{leadId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(leadId);
+        allow create: if isOwner(userId) && isValidId(leadId) &&
+          incoming().keys().hasAll(['userId', 'projectId', 'companyName', 'itemOffered', 'category', 'donorType', 'email', 'phone', 'websiteUrl', 'tiktokHandle', 'instagramHandle', 'xHandle', 'claimChancePct', 'fitReason', 'emailSubject', 'emailBody', 'tiktokMessage', 'instagramMessage', 'xMessage', 'status', 'webVerified', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'projectId', 'companyName', 'itemOffered', 'category', 'donorType', 'email', 'phone', 'websiteUrl', 'tiktokHandle', 'instagramHandle', 'xHandle', 'claimChancePct', 'fitReason', 'emailSubject', 'emailBody', 'tiktokMessage', 'instagramMessage', 'xMessage', 'status', 'webVerified', 'createdAt', 'updatedAt']) &&
+          isValidPerkLead(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(leadId) &&
+          isValidPerkLead(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['projectId', 'companyName', 'itemOffered', 'category', 'donorType', 'email', 'phone', 'websiteUrl', 'tiktokHandle', 'instagramHandle', 'xHandle', 'claimChancePct', 'fitReason', 'emailSubject', 'emailBody', 'tiktokMessage', 'instagramMessage', 'xMessage', 'status', 'webVerified', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(leadId);
+      }
+
       match /profile/{docId} {
         allow list: if isOwner(userId);
         allow get: if isOwner(userId) && isValidId(docId);
         allow create: if isOwner(userId) && isValidId(docId) &&
           incoming().keys().hasAll(['userId', 'fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'founderBio', 'goals', 'companyTagline', 'companyMission', 'selectedCardDesignId', 'businessCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'termsAccepted', 'termsAcceptedAtMs', 'gmailConnected', 'gmailEmail', 'founderAvatarThumbB64', 'companyLogoThumbB64', 'createdAt', 'updatedAt']) &&
           isValidProfile(incoming(), userId);
         allow update: if isOwner(userId) && isValidId(docId) &&
           isValidProfile(incoming(), userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'selectedCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'title', 'company', 'email', 'phone', 'websiteUrl', 'pitchDeckUrl', 'linkedinHandle', 'xHandle', 'location', 'tagline', 'founderBio', 'goals', 'companyTagline', 'companyMission', 'selectedCardDesignId', 'businessCardDesignId', 'showQrOnCard', 'nfcChipEnabled', 'onboardingCompleted', 'termsAccepted', 'termsAcceptedAtMs', 'gmailConnected', 'gmailEmail', 'founderAvatarThumbB64', 'companyLogoThumbB64', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(docId);
       }
     }

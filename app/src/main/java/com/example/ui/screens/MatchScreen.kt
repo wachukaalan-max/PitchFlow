@@ -26,7 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
@@ -276,10 +279,12 @@ fun MatchScreen(
                 val enriched = matchState.data.map { m ->
                     m.copy(alreadyTracked = m.firmName.trim().lowercase() in normExisting)
                 }
+                val top90Count = enriched.count { it.fitScore >= 90 }
+                val webVerifiedAny = enriched.any { it.webVerified }
                 val filtered = enriched.filter { m ->
                     val matchesFilter = when (selectedFilter) {
+                        "90%+ Elite" -> m.fitScore >= 90
                         "Fit 85+" -> m.fitScore >= 85
-                        "Fit 75+" -> m.fitScore >= 75
                         "New Only" -> !m.alreadyTracked
                         else -> true
                     }
@@ -294,6 +299,37 @@ fun MatchScreen(
 
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (top90Count >= 10) ZestSuccessSoft else ZestPrimarySoft,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (webVerifiedAny) Icons.Rounded.Public else Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = if (top90Count >= 10) ZestSuccess else ZestPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = "$top90Count of ${enriched.size} rated 90%+ fit" +
+                                            if (webVerifiedAny) " · Live web grounded" else "",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (top90Count >= 10) ZestSuccess else ZestPrimary
+                                    )
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
@@ -307,7 +343,7 @@ fun MatchScreen(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf("All", "Fit 85+", "Fit 75+", "New Only").forEach { chip ->
+                            listOf("All", "90%+ Elite", "Fit 85+", "New Only").forEach { chip ->
                                 ZestFilterPill(
                                     label = chip,
                                     selected = selectedFilter == chip,
@@ -316,7 +352,7 @@ fun MatchScreen(
                             }
                         }
                         Text(
-                            "Showing ${filtered.size} ranked match(es) · AI analysis — verify contact emails before outreach",
+                            "Showing ${filtered.size} ranked match(es) with success probabilities & contact info",
                             style = MaterialTheme.typography.labelSmall,
                             color = ZestInk2
                         )
@@ -334,6 +370,13 @@ fun MatchScreen(
                                 }
                             }
                         },
+                        onOpenLinkedIn = {
+                            if (match.linkedinUrl.startsWith("http")) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(match.linkedinUrl)))
+                                }
+                            }
+                        },
                         onAdd = {
                             entryStage?.let { stage ->
                                 onAddInvestor(
@@ -342,6 +385,8 @@ fun MatchScreen(
                                         firmName = match.firmName,
                                         contactName = match.contactName,
                                         email = match.emailHint,
+                                        phone = match.phone,
+                                        linkedinUrl = match.linkedinUrl,
                                         role = match.role,
                                         websiteUrl = match.websiteUrl,
                                         industryFocus = match.industryFocus,
@@ -349,9 +394,11 @@ fun MatchScreen(
                                         checkSizeRange = match.checkSizeRange,
                                         geography = match.geography,
                                         fitScore = match.fitScore.toLong(),
+                                        successRatePct = match.successRatePct.toLong(),
                                         fitRationale = match.rationale,
+                                        warmIntroAngle = match.warmIntroAngle,
                                         stageId = stage.id,
-                                        sourceLabel = "AI Match"
+                                        sourceLabel = if (match.webVerified) "AI Web Match" else "AI Match"
                                     ),
                                     stage.label
                                 )
@@ -369,6 +416,7 @@ private fun MatchResultCard(
     rank: Int,
     match: AiInvestorMatch,
     onOpenWebsite: () -> Unit,
+    onOpenLinkedIn: () -> Unit,
     onAdd: () -> Unit
 ) {
     ZestCard {
@@ -382,10 +430,14 @@ private fun MatchResultCard(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(ZestPrimarySoft),
+                        .background(if (match.fitScore >= 90) ZestSuccessSoft else ZestPrimarySoft),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("#$rank", style = TabularStyle.copy(fontWeight = FontWeight.ExtraBold), color = ZestPrimary)
+                    Text(
+                        "#$rank",
+                        style = TabularStyle.copy(fontWeight = FontWeight.ExtraBold),
+                        color = if (match.fitScore >= 90) ZestSuccess else ZestPrimary
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(match.firmName, style = MaterialTheme.typography.titleMedium, color = ZestInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -398,17 +450,55 @@ private fun MatchResultCard(
                     )
                 }
             }
-            ZestStatusBadge(
-                label = "${match.fitScore}% Fit",
-                bgColor = if (match.fitScore >= 85) ZestSuccessSoft else ZestPrimarySoft,
-                fgColor = if (match.fitScore >= 85) ZestSuccess else ZestPrimary
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ZestStatusBadge(
+                    label = "${match.fitScore}% Fit",
+                    bgColor = if (match.fitScore >= 90) ZestSuccessSoft else ZestPrimarySoft,
+                    fgColor = if (match.fitScore >= 90) ZestSuccess else ZestPrimary
+                )
+                ZestStatusBadge(
+                    label = "${match.successRatePct}% Success",
+                    bgColor = ZestSurface2,
+                    fgColor = ZestInk
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
         Text(match.rationale, style = MaterialTheme.typography.bodySmall, color = ZestInk)
 
-        Spacer(Modifier.height(10.dp))
+        if (match.warmIntroAngle.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Hook: ${match.warmIntroAngle}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = ZestPrimary
+            )
+        }
+
+        if (match.emailHint.isNotBlank() || match.phone.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (match.emailHint.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, tint = ZestInk2, modifier = Modifier.size(14.dp))
+                        Text(match.emailHint, style = MaterialTheme.typography.labelSmall, color = ZestInk)
+                    }
+                }
+                if (match.phone.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.Phone, contentDescription = null, tint = ZestInk2, modifier = Modifier.size(14.dp))
+                        Text(match.phone, style = MaterialTheme.typography.labelSmall, color = ZestInk)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "${match.industryFocus} · ${match.checkSizeRange} · ${match.geography}",
             style = MaterialTheme.typography.labelSmall,
@@ -432,12 +522,19 @@ private fun MatchResultCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (match.websiteUrl.startsWith("http")) {
                 ZestOutlinedPillButton(
                     text = "Site",
                     icon = Icons.Rounded.OpenInNew,
                     onClick = onOpenWebsite,
+                    modifier = Modifier.weight(0.8f)
+                )
+            }
+            if (match.linkedinUrl.startsWith("http")) {
+                ZestOutlinedPillButton(
+                    text = "LinkedIn",
+                    onClick = onOpenLinkedIn,
                     modifier = Modifier.weight(0.9f)
                 )
             }
@@ -445,7 +542,7 @@ private fun MatchResultCard(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = ZestSuccessSoft,
-                    modifier = Modifier.weight(1.4f).height(48.dp)
+                    modifier = Modifier.weight(1.3f).height(48.dp)
                 ) {
                     Row(
                         horizontalArrangement = Arrangement.Center,
@@ -461,7 +558,7 @@ private fun MatchResultCard(
                     text = "Add to Project",
                     icon = Icons.Rounded.Add,
                     onClick = onAdd,
-                    modifier = Modifier.weight(1.4f)
+                    modifier = Modifier.weight(1.3f)
                 )
             }
         }

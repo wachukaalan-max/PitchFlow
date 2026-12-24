@@ -15,6 +15,9 @@ interface PitchFlowDataSource {
     fun observeAdvisorMessages(): Flow<List<AdvisorMessage>>
     fun observeDnc(): Flow<List<DncEntry>>
     fun observeProfile(): Flow<FounderProfile?>
+    fun observeGmailMessages(): Flow<List<GmailMessageRecord>>
+    fun observeAutopilotActions(): Flow<List<AutopilotActionRecord>>
+    fun observePerkLeads(): Flow<List<PerkLead>>
 
     suspend fun createProject(
         name: String,
@@ -26,7 +29,10 @@ interface PitchFlowDataSource {
         geography: String,
         thesisSummary: String,
         tractionSummary: String,
-        followUpSlaDays: Long = 5L
+        followUpSlaDays: Long = 5L,
+        attachedFileNames: String = "",
+        attachedDocsSummary: String = "",
+        attachedImageCount: Long = 0L
     ): Result<String>
 
     suspend fun updateProjectMemo(projectId: String, memo: String): Result<Unit>
@@ -80,5 +86,11 @@ interface PitchFlowDataSource {
     suspend fun removeDncEntry(dncId: String): Result<Unit>
     suspend fun bulkImportInvestors(investors: List<Investor>, entryStage: PipelineStage): Result<Int>
     suspend fun upsertProfile(profile: FounderProfile): Result<Unit>
+    suspend fun upsertGmailMessages(messages: List<GmailMessageRecord>): Result<Int>
+    suspend fun logAutopilotAction(action: AutopilotActionRecord): Result<Unit>
+    suspend fun savePerkLead(lead: PerkLead): Result<String>
+    suspend fun updatePerkLeadStatus(leadId: String, status: PerkLeadStatus): Result<Unit>
+    suspend fun updatePerkLeadOutreach(leadId: String, pack: PerkOutreachPack): Result<Unit>
+    suspend fun deletePerkLead(leadId: String): Result<Unit>
     suspend fun deleteAllUserData(): Result<Unit>
 }

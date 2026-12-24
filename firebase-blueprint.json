@@ -18,6 +18,9 @@
         "investmentMemo": { "type": "string" },
         "followUpSlaDays": { "type": "integer" },
         "archived": { "type": "boolean" },
+        "attachedFileNames": { "type": "string" },
+        "attachedDocsSummary": { "type": "string" },
+        "attachedImageCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
       },
@@ -65,6 +68,10 @@
         "doNotContact": { "type": "boolean" },
         "notesSummary": { "type": "string" },
         "sourceLabel": { "type": "string" },
+        "phone": { "type": "string" },
+        "linkedinUrl": { "type": "string" },
+        "successRatePct": { "type": "integer" },
+        "warmIntroAngle": { "type": "string" },
         "lastContactedAt": { "type": "string", "format": "date-time" },
         "repliedAt": { "type": "string", "format": "date-time" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -219,9 +226,80 @@
       },
       "required": ["userId", "email", "reason", "createdAt"]
     },
+    "GmailMessageRecord": {
+      "title": "GmailMessageRecord",
+      "description": "Synced Gmail inbox or outbound message with matched investor and sentiment tag.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gmailMessageId": { "type": "string" },
+        "gmailThreadId": { "type": "string" },
+        "fromEmail": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toEmail": { "type": "string" },
+        "subject": { "type": "string" },
+        "snippet": { "type": "string" },
+        "bodyPreview": { "type": "string" },
+        "direction": { "type": "string", "enum": ["INBOUND", "OUTBOUND"] },
+        "matchedInvestorId": { "type": "string" },
+        "matchedInvestorName": { "type": "string" },
+        "unread": { "type": "boolean" },
+        "receivedAtMs": { "type": "integer" },
+        "sentimentTag": { "type": "string", "enum": ["POSITIVE", "QUESTION", "PASS", "OOO", "NEUTRAL"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gmailMessageId", "gmailThreadId", "fromEmail", "fromName", "toEmail", "subject", "snippet", "bodyPreview", "direction", "matchedInvestorId", "matchedInvestorName", "unread", "receivedAtMs", "sentimentTag", "createdAt"]
+    },
+    "AutopilotActionRecord": {
+      "title": "AutopilotActionRecord",
+      "description": "Audit log entry for an action executed by Full AI Autopilot.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "actionType": { "type": "string" },
+        "targetLabel": { "type": "string" },
+        "summary": { "type": "string" },
+        "detail": { "type": "string" },
+        "applied": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "actionType", "targetLabel", "summary", "detail", "applied", "createdAt"]
+    },
+    "PerkLead": {
+      "title": "PerkLead",
+      "description": "Saved free tech, hardware testing sample, donation, giveaway, or credits lead with multi-channel outreach drafts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "itemOffered": { "type": "string" },
+        "category": { "type": "string", "enum": ["SAMPLE", "HARDWARE_PART", "DEV_KIT", "DONATION", "GIVEAWAY", "CLOUD_CREDITS"] },
+        "donorType": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "websiteUrl": { "type": "string" },
+        "tiktokHandle": { "type": "string" },
+        "instagramHandle": { "type": "string" },
+        "xHandle": { "type": "string" },
+        "claimChancePct": { "type": "integer" },
+        "fitReason": { "type": "string" },
+        "emailSubject": { "type": "string" },
+        "emailBody": { "type": "string" },
+        "tiktokMessage": { "type": "string" },
+        "instagramMessage": { "type": "string" },
+        "xMessage": { "type": "string" },
+        "status": { "type": "string", "enum": ["SAVED", "REQUESTED", "REPLIED", "RECEIVED"] },
+        "webVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "companyName", "itemOffered", "category", "donorType", "email", "phone", "websiteUrl", "tiktokHandle", "instagramHandle", "xHandle", "claimChancePct", "fitReason", "emailSubject", "emailBody", "tiktokMessage", "instagramMessage", "xMessage", "status", "webVerified", "createdAt", "updatedAt"]
+    },
     "FounderProfile": {
       "title": "FounderProfile",
-      "description": "Solo founder identity, digital business card design preferences, NFC/QR toggles, and onboarding status synced across devices.",
+      "description": "Solo founder identity, bio, goals, dual digital business card design preferences, NFC/QR toggles, terms consent, Gmail sync metadata, and cloud avatar thumbnails.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -236,13 +314,24 @@
         "xHandle": { "type": "string" },
         "location": { "type": "string" },
         "tagline": { "type": "string" },
+        "founderBio": { "type": "string" },
+        "goals": { "type": "string" },
+        "companyTagline": { "type": "string" },
+        "companyMission": { "type": "string" },
         "selectedCardDesignId": {
           "type": "string",
-          "enum": ["zest_signature", "obsidian_metal", "alabaster_editorial", "cobalt_glass", "sunset_founder", "emerald_ledger", "brutalist_mono", "aurora_mesh", "terminal_dev", "crimson_keynote", "arctic_minimal", "royal_foil"]
+          "enum": ["safari_wildlife", "frosted_glass", "botanical_velvet", "obsidian_gold", "marble_editorial", "carbon_fiber", "zest_signature", "obsidian_metal", "alabaster_editorial", "cobalt_glass", "sunset_founder", "emerald_ledger", "brutalist_mono", "aurora_mesh", "terminal_dev", "crimson_keynote", "arctic_minimal", "royal_foil"]
         },
+        "businessCardDesignId": { "type": "string" },
         "showQrOnCard": { "type": "boolean" },
         "nfcChipEnabled": { "type": "boolean" },
         "onboardingCompleted": { "type": "boolean" },
+        "termsAccepted": { "type": "boolean" },
+        "termsAcceptedAtMs": { "type": "integer" },
+        "gmailConnected": { "type": "boolean" },
+        "gmailEmail": { "type": "string" },
+        "founderAvatarThumbB64": { "type": "string" },
+        "companyLogoThumbB64": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -261,6 +350,9 @@
     "/users/{userId}/notes/{noteId}": { "schema": { "$ref": "#/entities/InvestorNote" }, "description": "Private investor notes" },
     "/users/{userId}/advisorMessages/{messageId}": { "schema": { "$ref": "#/entities/AdvisorMessage" }, "description": "AI diligence and coach messages" },
     "/users/{userId}/dnc/{dncId}": { "schema": { "$ref": "#/entities/DncEntry" }, "description": "Do-not-contact entries" },
-    "/users/{userId}/profile/{docId}": { "schema": { "$ref": "#/entities/FounderProfile" }, "description": "Founder profile and digital business card configuration" }
+    "/users/{userId}/gmailMessages/{msgId}": { "schema": { "$ref": "#/entities/GmailMessageRecord" }, "description": "Synced Gmail inbox and outbound messages" },
+    "/users/{userId}/autopilotActions/{actionId}": { "schema": { "$ref": "#/entities/AutopilotActionRecord" }, "description": "Full AI Autopilot action audit log" },
+    "/users/{userId}/perkLeads/{leadId}": { "schema": { "$ref": "#/entities/PerkLead" }, "description": "Saved free parts, tech samples, donations, and giveaways leads" },
+    "/users/{userId}/profile/{docId}": { "schema": { "$ref": "#/entities/FounderProfile" }, "description": "Founder profile and dual digital business card configuration" }
   }
 }

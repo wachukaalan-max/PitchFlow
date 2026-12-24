@@ -114,8 +114,9 @@ import com.example.data.FounderProfile
 import com.example.data.NfcAvailability
 import com.example.data.NfcCardHelper
 import com.example.data.ScannedContact
-import com.example.ui.components.CardDesignPickerRow
-import com.example.ui.components.FlippableBusinessCard
+import com.example.data.ShareCardMode
+import com.example.ui.components.DualSlidableCardsPager
+import com.example.ui.components.LuxuryCardThemePickerRow
 import com.example.ui.components.rememberTactileInteraction
 import com.example.ui.theme.ZestBackground
 import com.example.ui.theme.ZestDanger
@@ -143,14 +144,13 @@ fun ProfileScreen(
     profile: FounderProfile,
     hasActiveProject: Boolean,
     activeProjectName: String,
+    activeProjectIndustry: String = "",
     onBack: () -> Unit,
     onSaveProfile: (FounderProfile) -> Unit,
     onAddScannedContactToPipeline: (ScannedContact) -> Unit,
     onReplayOnboarding: () -> Unit,
     onSignOut: () -> Unit,
     onShowMessage: (String) -> Unit,
-    isDemoMode: Boolean = false,
-    onToggleDemoMode: (() -> Unit)? = null,
     appLockEnabled: Boolean = false,
     onToggleAppLock: (Boolean) -> Unit = {},
     onLockNow: () -> Unit = {},
@@ -162,33 +162,79 @@ fun ProfileScreen(
     onUpdateCardEventTag: (String) -> Unit = {},
     founderAvatarPath: String = "",
     companyLogoPath: String = "",
-    onUpdateFounderAvatarPath: (String) -> Unit = {},
-    onUpdateCompanyLogoPath: (String) -> Unit = {}
+    onUpdateFounderAvatarAsset: (localPath: String, thumbB64: String) -> Unit = { _, _ -> },
+    onUpdateCompanyLogoAsset: (localPath: String, thumbB64: String) -> Unit = { _, _ -> }
 ) {
     BackHandler { onBack() }
 
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
-    val baseDesign = remember(profile.selectedCardDesignId) {
+    var activeCardMode by remember { mutableStateOf(ShareCardMode.PERSONAL) }
+    val frameStyle = remember(activeProjectIndustry, activeProjectName) {
+        CardDesignCatalog.resolveProjectFrameStyle(activeProjectIndustry, activeProjectName)
+    }
+
+    val personalBaseDesign = remember(profile.selectedCardDesignId) {
         CardDesignCatalog.find(profile.selectedCardDesignId)
     }
-    val design = remember(baseDesign, cardCustomAccentHex) {
-        CardAssetHelper.applyCustomAccent(baseDesign, cardCustomAccentHex)
+    val businessBaseDesign = remember(profile.businessCardDesignId) {
+        CardDesignCatalog.find(profile.businessCardDesignId)
     }
-    val avatarBitmap = remember(founderAvatarPath) { CardAssetHelper.loadBitmap(founderAvatarPath) }
-    val logoBitmap = remember(companyLogoPath) { CardAssetHelper.loadBitmap(companyLogoPath) }
+    val personalDesign = remember(personalBaseDesign, cardCustomAccentHex) {
+        CardAssetHelper.applyCustomAccent(personalBaseDesign, cardCustomAccentHex)
+    }
+    val businessDesign = remember(businessBaseDesign, cardCustomAccentHex) {
+        CardAssetHelper.applyCustomAccent(businessBaseDesign, cardCustomAccentHex)
+    }
+    val baseDesign = if (activeCardMode == ShareCardMode.PERSONAL) personalBaseDesign else businessBaseDesign
+    val design = if (activeCardMode == ShareCardMode.PERSONAL) personalDesign else businessDesign
+
+    val avatarBitmap = remember(founderAvatarPath, profile.founderAvatarThumbB64) {
+        CardAssetHelper.loadBestBitmap(founderAvatarPath, profile.founderAvatarThumbB64)
+    }
+    val logoBitmap = remember(companyLogoPath, profile.companyLogoThumbB64) {
+        CardAssetHelper.loadBestBitmap(companyLogoPath, profile.companyLogoThumbB64)
+    }
     var eventTagDraft by remember(cardEventTag) { mutableStateOf(cardEventTag) }
+
+    // Keep real device NFC connected while the NFC switch is ON on this screen
+    val nfcAvailability = remember(context) { NfcCardHelper.checkAvailability(context) }
+    DisposableEffect(profile.nfcChipEnabled, activeCardMode, profile, activity) {
+        if (profile.nfcChipEnabled && nfcAvailability == NfcAvailability.AVAILABLE_ENABLED && activity != null) {
+            NfcCardHelper.enableReaderMode(activity) { tag ->
+                val msg = NfcCardHelper.buildNdefMessage(profile, activeCardMode)
+                val res = NfcCardHelper.writeNdefToTag(tag, msg)
+                activity.runOnUiThread {
+                    if (res.isSuccess) {
+                        val label = if (activeCardMode == ShareCardMode.BUSINESS) "Business Card" else "Personal Card"
+                        onShowMessage("Written $label to NFC tag!")
+                    } else {
+                        val parsed = NfcCardHelper.parseContactFromTag(tag)
+                        if (parsed != null) {
+                            onAddScannedContactToPipeline(parsed)
+                        } else {
+                            onShowMessage(res.exceptionOrNull()?.message ?: "NFC tag detected.")
+                        }
+                    }
+                }
+            }
+            onDispose { NfcCardHelper.disableReaderMode(activity) }
+        } else {
+            onDispose {}
+        }
+    }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
-                    CardAssetHelper.savePickedImage(context, uri, "founder_avatar", 512)
+                    CardAssetHelper.savePickedImage(context, uri, "founder_avatar", 1024)
                 }
-                res.onSuccess { path ->
-                    onUpdateFounderAvatarPath(path)
-                    onShowMessage("Founder photo updated")
-                }.onFailure { onShowMessage("Couldn't load photo") }
+                res.onSuccess { processed ->
+                    onUpdateFounderAvatarAsset(processed.localHdPath, processed.cloudThumbBase64)
+                    onShowMessage("HD founder photo enhanced & synced")
+                }.onFailure { onShowMessage("Couldn't process photo") }
             }
         }
     }
@@ -197,12 +243,12 @@ fun ProfileScreen(
         if (uri != null) {
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
-                    CardAssetHelper.savePickedImage(context, uri, "company_logo", 512)
+                    CardAssetHelper.savePickedImage(context, uri, "company_logo", 1024)
                 }
-                res.onSuccess { path ->
-                    onUpdateCompanyLogoPath(path)
-                    onShowMessage("Company logo updated")
-                }.onFailure { onShowMessage("Couldn't load logo") }
+                res.onSuccess { processed ->
+                    onUpdateCompanyLogoAsset(processed.localHdPath, processed.cloudThumbBase64)
+                    onShowMessage("HD company logo enhanced & synced")
+                }.onFailure { onShowMessage("Couldn't process logo") }
             }
         }
     }
@@ -307,15 +353,18 @@ fun ProfileScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Live flippable card hero
+            // Dual slidable, flippable cards hero
             item {
-                FlippableBusinessCard(
+                DualSlidableCardsPager(
                     profile = profile,
-                    design = design,
-                    showFlipHint = true,
+                    personalDesign = personalDesign,
+                    businessDesign = businessDesign,
+                    frameStyle = frameStyle,
                     avatarBitmap = avatarBitmap,
                     logoBitmap = logoBitmap,
-                    eventTag = cardEventTag
+                    eventTag = cardEventTag,
+                    activeProjectName = activeProjectName,
+                    onActiveCardChanged = { activeCardMode = it }
                 )
             }
 
@@ -433,14 +482,24 @@ fun ProfileScreen(
                             }
                         }
 
-                        CardDesignPickerRow(
-                            profile = profile,
-                            selectedDesignId = profile.selectedCardDesignId,
-                            onSelectDesign = { designId ->
-                                onSaveProfile(profile.copy(selectedCardDesignId = designId))
+                        Text(
+                            text = if (activeCardMode == ShareCardMode.PERSONAL) "Personal Card Theme" else "Business Card Theme",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ZestInk2
+                        )
+                        LuxuryCardThemePickerRow(
+                            selectedDesignId = if (activeCardMode == ShareCardMode.PERSONAL) {
+                                profile.selectedCardDesignId
+                            } else {
+                                profile.businessCardDesignId
                             },
-                            customAccentHex = cardCustomAccentHex,
-                            logoBitmap = logoBitmap
+                            onSelectDesign = { designId ->
+                                if (activeCardMode == ShareCardMode.PERSONAL) {
+                                    onSaveProfile(profile.copy(selectedCardDesignId = designId))
+                                } else {
+                                    onSaveProfile(profile.copy(businessCardDesignId = designId))
+                                }
+                            }
                         )
 
                         HorizontalDivider(color = ZestLine)
@@ -545,15 +604,38 @@ fun ProfileScreen(
                                     color = ZestInk
                                 )
                                 Text(
-                                    text = "Display NFC badge & enable writing/reading NDEF cards",
+                                    text = if (nfcAvailability == NfcAvailability.AVAILABLE_ENABLED && profile.nfcChipEnabled) {
+                                        "Live NFC connected · ready to share ${if (activeCardMode == ShareCardMode.BUSINESS) "Business" else "Personal"} Card"
+                                    } else {
+                                        "Connects to device NFC for cross-brand iPhone & Android taps"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = ZestInk2
+                                    color = if (nfcAvailability == NfcAvailability.AVAILABLE_ENABLED && profile.nfcChipEnabled) ZestSuccess else ZestInk2
                                 )
                             }
                             Switch(
                                 checked = profile.nfcChipEnabled,
                                 onCheckedChange = { enabled ->
-                                    onSaveProfile(profile.copy(nfcChipEnabled = enabled))
+                                    if (enabled) {
+                                        when (NfcCardHelper.checkAvailability(context)) {
+                                            NfcAvailability.NOT_SUPPORTED -> {
+                                                onSaveProfile(profile.copy(nfcChipEnabled = true))
+                                                onShowMessage("No NFC hardware on this phone — QR & vCard sharing remain active.")
+                                            }
+                                            NfcAvailability.AVAILABLE_DISABLED -> {
+                                                onSaveProfile(profile.copy(nfcChipEnabled = true))
+                                                onShowMessage("Opening Android NFC settings — turn NFC ON to connect.")
+                                                runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                                            }
+                                            NfcAvailability.AVAILABLE_ENABLED -> {
+                                                onSaveProfile(profile.copy(nfcChipEnabled = true))
+                                                onShowMessage("Phone NFC connected! Tap a tag to write active card.")
+                                            }
+                                        }
+                                    } else {
+                                        onSaveProfile(profile.copy(nfcChipEnabled = false))
+                                        onShowMessage("NFC sharing paused")
+                                    }
                                 },
                                 modifier = Modifier.testTag("profile_toggle_nfc")
                             )
@@ -601,6 +683,9 @@ fun ProfileScreen(
                         DetailRow("Name", profile.fullName)
                         DetailRow("Title", profile.title)
                         DetailRow("Company", profile.company)
+                        DetailRow("Bio", profile.founderBio)
+                        DetailRow("Goals", profile.goals)
+                        DetailRow("Mission", profile.companyMission)
                         DetailRow("Email", profile.email)
                         DetailRow("Phone", profile.phone)
                         DetailRow("Pitch Deck", profile.pitchDeckUrl)
@@ -609,6 +694,20 @@ fun ProfileScreen(
                         DetailRow("X / Twitter", profile.xHandle)
                         DetailRow("Location", profile.location)
                         DetailRow("Tagline", profile.tagline)
+                        HorizontalDivider(color = ZestLine)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Privacy & Terms", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
+                            Text(
+                                text = if (profile.termsAccepted) "Accepted · Data for your benefit only" else "Pending review",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (profile.termsAccepted) ZestSuccess else ZestInk2
+                            )
+                        }
                     }
                 }
             }
@@ -681,7 +780,7 @@ fun ProfileScreen(
                                         if (avatarBitmap != null) {
                                             IconButton(onClick = {
                                                 CardAssetHelper.deleteFile(founderAvatarPath)
-                                                onUpdateFounderAvatarPath("")
+                                                onUpdateFounderAvatarAsset("", "")
                                             }) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove photo", tint = ZestDanger, modifier = Modifier.size(18.dp))
                                             }
@@ -729,7 +828,7 @@ fun ProfileScreen(
                                         if (logoBitmap != null) {
                                             IconButton(onClick = {
                                                 CardAssetHelper.deleteFile(companyLogoPath)
-                                                onUpdateCompanyLogoPath("")
+                                                onUpdateCompanyLogoAsset("", "")
                                             }) {
                                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove logo", tint = ZestDanger, modifier = Modifier.size(18.dp))
                                             }
@@ -935,28 +1034,10 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Outlined.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Replay Onboarding Tour")
-                        }
-                        if (onToggleDemoMode != null && !isDemoMode) {
-                            OutlinedButton(
-                                onClick = onToggleDemoMode,
-                                shape = RoundedCornerShape(50),
-                                border = BorderStroke(1.dp, ZestLine),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("profile_open_demo_btn")
-                            ) {
-                                Icon(Icons.Outlined.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Preview Demo Account")
-                            }
+                            Text("Review Setup & Terms")
                         }
                         Button(
-                            onClick = {
-                                if (isDemoMode && onToggleDemoMode != null) onToggleDemoMode()
-                                else onSignOut()
-                            },
+                            onClick = onSignOut,
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ZestDangerSoft,
@@ -969,7 +1050,7 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (isDemoMode) "Exit Demo Account" else "Sign Out")
+                            Text("Sign Out")
                         }
                     }
                 }
@@ -980,11 +1061,19 @@ fun ProfileScreen(
     if (showEditSheet) {
         EditProfileSheet(
             profile = profile,
+            avatarBitmap = avatarBitmap,
+            logoBitmap = logoBitmap,
+            onPickAvatar = {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onPickLogo = {
+                logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
             onDismiss = { showEditSheet = false },
             onSave = { updated ->
                 onSaveProfile(updated)
                 showEditSheet = false
-                onShowMessage("Founder profile synced")
+                onShowMessage("Founder profile & logos saved")
             }
         )
     }
@@ -1105,6 +1194,7 @@ fun ProfileScreen(
     if (showNfcSheet) {
         NfcStudioSheet(
             profile = profile,
+            activeCardMode = activeCardMode,
             hasActiveProject = hasActiveProject,
             activeProjectName = activeProjectName,
             onToggleNfcEnabled = { enabled ->
@@ -1293,6 +1383,7 @@ private fun QrFullscreenDialog(
 @Composable
 private fun NfcStudioSheet(
     profile: FounderProfile,
+    activeCardMode: ShareCardMode,
     hasActiveProject: Boolean,
     activeProjectName: String,
     onToggleNfcEnabled: (Boolean) -> Unit,
@@ -1304,26 +1395,27 @@ private fun NfcStudioSheet(
     val availability = remember(context) { NfcCardHelper.checkAvailability(context) }
 
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Write tag, 1 = Read / Scan
-    var statusText by remember { mutableStateOf("Hold the back of your phone near an NDEF NFC tag or card.") }
+    val cardLabel = if (activeCardMode == ShareCardMode.BUSINESS) "Business Card" else "Personal Card"
+    var statusText by remember { mutableStateOf("Ready to write your $cardLabel (iPhone & Android compatible). Tap an NFC tag.") }
     var statusError by remember { mutableStateOf(false) }
     var writeSuccess by remember { mutableStateOf(false) }
     var scannedContact by remember { mutableStateOf<ScannedContact?>(null) }
 
     val readerActive = availability == NfcAvailability.AVAILABLE_ENABLED && profile.nfcChipEnabled && activity != null
 
-    DisposableEffect(readerActive, modeIndex, profile) {
+    DisposableEffect(readerActive, modeIndex, profile, activeCardMode) {
         val adapter = if (readerActive) NfcAdapter.getDefaultAdapter(context) else null
         val targetActivity = activity
         if (adapter != null && targetActivity != null) {
             val callback = NfcAdapter.ReaderCallback { tag ->
                 if (modeIndex == 0) {
-                    val msg = NfcCardHelper.buildNdefMessage(profile)
+                    val msg = NfcCardHelper.buildNdefMessage(profile, activeCardMode)
                     val res = NfcCardHelper.writeNdefToTag(tag, msg)
                     targetActivity.runOnUiThread {
                         if (res.isSuccess) {
                             writeSuccess = true
                             statusError = false
-                            statusText = "Card written to NFC tag! Tap any phone to share."
+                            statusText = "$cardLabel written to NFC tag! Ready for iPhone & Android taps."
                         } else {
                             writeSuccess = false
                             statusError = true
@@ -1596,12 +1688,20 @@ private fun NfcStudioSheet(
 @Composable
 private fun EditProfileSheet(
     profile: FounderProfile,
+    avatarBitmap: Bitmap?,
+    logoBitmap: Bitmap?,
+    onPickAvatar: () -> Unit,
+    onPickLogo: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (FounderProfile) -> Unit
 ) {
     var fullName by remember { mutableStateOf(profile.fullName) }
     var title by remember { mutableStateOf(profile.title) }
     var company by remember { mutableStateOf(profile.company) }
+    var founderBio by remember { mutableStateOf(profile.founderBio) }
+    var goals by remember { mutableStateOf(profile.goals) }
+    var companyTagline by remember { mutableStateOf(profile.companyTagline) }
+    var companyMission by remember { mutableStateOf(profile.companyMission) }
     var email by remember { mutableStateOf(profile.email) }
     var phone by remember { mutableStateOf(profile.phone) }
     var location by remember { mutableStateOf(profile.location) }
@@ -1626,14 +1726,60 @@ private fun EditProfileSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Edit Business Card",
+                text = "Edit Profile & Card Logos",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = ZestInk
             )
+            // Quick HD Photo & Company Logo pickers right inside Edit Profile
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPickAvatar,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("edit_profile_avatar_btn")
+                ) {
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap.asImageBitmap(),
+                            contentDescription = "User photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(22.dp).clip(CircleShape)
+                        )
+                    } else {
+                        Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("User Logo")
+                }
+                OutlinedButton(
+                    onClick = onPickLogo,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("edit_profile_logo_btn")
+                ) {
+                    if (logoBitmap != null) {
+                        Image(
+                            bitmap = logoBitmap.asImageBitmap(),
+                            contentDescription = "Company logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                        )
+                    } else {
+                        Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("Company Logo")
+                }
+            }
+            ProfileField("About You (Founder Bio)", founderBio, singleLine = false) { founderBio = it }
+            ProfileField("What You Want to Achieve (Goals)", goals, singleLine = false) { goals = it }
             ProfileField("Full name", fullName) { fullName = it }
             ProfileField("Title / Role", title) { title = it }
             ProfileField("Company / Startup", company) { company = it }
+            ProfileField("Company tagline (Business Card front)", companyTagline) { companyTagline = it }
+            ProfileField("Company mission (Business Card back)", companyMission, singleLine = false) { companyMission = it }
             ProfileField("Work email", email) { email = it }
             ProfileField("Phone", phone) { phone = it }
             ProfileField("Pitch deck URL", pitchDeckUrl) { pitchDeckUrl = it }
@@ -1641,7 +1787,7 @@ private fun EditProfileSheet(
             ProfileField("LinkedIn handle or URL", linkedinHandle) { linkedinHandle = it }
             ProfileField("X / Twitter handle", xHandle) { xHandle = it }
             ProfileField("Location", location) { location = it }
-            ProfileField("One-line pitch tagline", tagline, singleLine = false) { tagline = it }
+            ProfileField("Personal card tagline", tagline, singleLine = false) { tagline = it }
 
             Spacer(Modifier.height(6.dp))
             Button(
@@ -1651,6 +1797,10 @@ private fun EditProfileSheet(
                             fullName = fullName.trim(),
                             title = title.trim(),
                             company = company.trim(),
+                            founderBio = founderBio.trim(),
+                            goals = goals.trim(),
+                            companyTagline = companyTagline.trim(),
+                            companyMission = companyMission.trim(),
                             email = email.trim(),
                             phone = phone.trim(),
                             location = location.trim(),
@@ -1668,7 +1818,7 @@ private fun EditProfileSheet(
                     .heightIn(min = 50.dp)
                     .testTag("profile_save_details_btn")
             ) {
-                Text("Save Card Details")
+                Text("Save Profile & Sync")
             }
         }
     }

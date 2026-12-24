@@ -60,6 +60,7 @@ import com.example.ui.components.ZestSectionHeader
 import com.example.ui.components.ZestStatusBadge
 import com.example.ui.components.responseStatusVisuals
 import com.example.ui.components.stageColor
+import com.example.ui.widgets.M3DataWidgetsSection
 import com.example.ui.theme.TabularStyle
 import com.example.ui.theme.ZestDanger
 import com.example.ui.theme.ZestInk
@@ -87,7 +88,18 @@ fun OverviewScreen(
     onGoToMatch: () -> Unit,
     onGoToOutreach: () -> Unit,
     onGoToPipeline: () -> Unit,
-    onGoToStudio: () -> Unit
+    onGoToStudio: () -> Unit,
+    onGoToPerks: () -> Unit = {},
+    onOpenAiCoach: () -> Unit = {},
+    gmailTotal: Int = 0,
+    gmailUnread: Int = 0,
+    gmailPositive: Int = 0,
+    top90Investors: Int = 0,
+    avgSuccessRatePct: Int = 0,
+    savedPerksCount: Int = 0,
+    requestedPerksCount: Int = 0,
+    autopilotActionsCount: Int = 0,
+    autopilotEnabled: Boolean = true
 ) {
     if (!hasProjects) {
         Column(
@@ -195,6 +207,29 @@ fun OverviewScreen(
                     InverseBreakdownStat("Soft-Circled", AnalyticsEngine.formatCompactMoney(analytics.softCircled, currency), ZestSecondary, Modifier.weight(1f))
                 }
             }
+        }
+
+        // Material 3 Live Data Widgets Bento Grid
+        item(key = "m3_live_widgets") {
+            M3DataWidgetsSection(
+                accumulatedAmount = analytics.totalRaised,
+                targetAmount = analytics.totalTargetRaise,
+                currency = currency,
+                gmailTotal = gmailTotal,
+                gmailUnread = gmailUnread,
+                gmailPositive = gmailPositive,
+                top90Investors = top90Investors,
+                avgSuccessRatePct = avgSuccessRatePct,
+                savedPerksCount = savedPerksCount,
+                requestedPerksCount = requestedPerksCount,
+                autopilotActionsCount = autopilotActionsCount,
+                autopilotEnabled = autopilotEnabled,
+                onOpenCapital = onGoToPipeline,
+                onOpenInbox = onGoToOutreach,
+                onOpenEliteMatches = onGoToMatch,
+                onOpenPerks = onGoToPerks,
+                onOpenAutopilot = onOpenAiCoach
+            )
         }
 
         // Today Digest Strip

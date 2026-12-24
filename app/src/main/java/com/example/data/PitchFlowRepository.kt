@@ -73,6 +73,9 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
     override fun observeNotes(): Flow<List<InvestorNote>> = observeSubcollection("notes")
     override fun observeAdvisorMessages(): Flow<List<AdvisorMessage>> = observeSubcollection("advisorMessages")
     override fun observeDnc(): Flow<List<DncEntry>> = observeSubcollection("dnc")
+    override fun observeGmailMessages(): Flow<List<GmailMessageRecord>> = observeSubcollection("gmailMessages")
+    override fun observeAutopilotActions(): Flow<List<AutopilotActionRecord>> = observeSubcollection("autopilotActions")
+    override fun observePerkLeads(): Flow<List<PerkLead>> = observeSubcollection("perkLeads")
 
     override fun observeProfile(): Flow<FounderProfile?> = flow {
         val uid = requireUserId()
@@ -120,7 +123,10 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
         geography: String,
         thesisSummary: String,
         tractionSummary: String,
-        followUpSlaDays: Long
+        followUpSlaDays: Long,
+        attachedFileNames: String,
+        attachedDocsSummary: String,
+        attachedImageCount: Long
     ): Result<String> = runMutation(OperationType.CREATE, "users/uid/projects") { uid ->
         val cleanName = name.trim().take(120)
         require(cleanName.isNotEmpty()) { "Project name is required" }
@@ -141,6 +147,9 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
                 "tractionSummary" to tractionSummary.trim().take(2000),
                 "investmentMemo" to "",
                 "followUpSlaDays" to followUpSlaDays.coerceIn(1L, 90L),
+                "attachedFileNames" to attachedFileNames.trim().take(1000),
+                "attachedDocsSummary" to attachedDocsSummary.trim().take(6000),
+                "attachedImageCount" to attachedImageCount.coerceIn(0L, 100L),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -201,6 +210,9 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
                     "thesisSummary" to project.thesisSummary.trim().take(2000),
                     "tractionSummary" to project.tractionSummary.trim().take(2000),
                     "followUpSlaDays" to project.followUpSlaDays.coerceIn(1L, 90L),
+                    "attachedFileNames" to project.attachedFileNames.trim().take(1000),
+                    "attachedDocsSummary" to project.attachedDocsSummary.trim().take(6000),
+                    "attachedImageCount" to project.attachedImageCount.coerceIn(0L, 100L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -309,6 +321,10 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
                 "doNotContact" to investor.doNotContact,
                 "notesSummary" to investor.notesSummary.trim().take(4000),
                 "sourceLabel" to investor.sourceLabel.trim().ifEmpty { "Manual" }.take(200),
+                "phone" to investor.phone.trim().take(60),
+                "linkedinUrl" to investor.linkedinUrl.trim().take(300),
+                "successRatePct" to investor.successRatePct.coerceIn(0L, 100L),
+                "warmIntroAngle" to investor.warmIntroAngle.trim().take(500),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -427,10 +443,15 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
                     "checkSizeRange" to investor.checkSizeRange.trim().take(100),
                     "geography" to investor.geography.trim().take(120),
                     "fitScore" to investor.fitScore.coerceIn(0, 100),
+                    "fitRationale" to investor.fitRationale.trim().take(1500),
                     "commitmentStatus" to investor.commitmentStatus,
                     "commitmentAmount" to investor.commitmentAmount.coerceAtLeast(0.0),
                     "doNotContact" to investor.doNotContact,
                     "notesSummary" to investor.notesSummary.take(4000),
+                    "phone" to investor.phone.trim().take(60),
+                    "linkedinUrl" to investor.linkedinUrl.trim().take(300),
+                    "successRatePct" to investor.successRatePct.coerceIn(0L, 100L),
+                    "warmIntroAngle" to investor.warmIntroAngle.trim().take(500),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -750,7 +771,8 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
     override suspend fun upsertProfile(profile: FounderProfile): Result<Unit> =
         runMutation(OperationType.UPDATE, "users/uid/profile/main") { uid ->
             val ref = userRoot(uid).collection("profile").document("main")
-            val validDesign = safeCardDesignId(profile.selectedCardDesignId)
+            val validPersonalDesign = safeCardDesignId(profile.selectedCardDesignId)
+            val validBusinessDesign = safeCardDesignId(profile.businessCardDesignId.ifBlank { "frosted_glass" })
             val fields = mapOf(
                 "fullName" to profile.fullName.trim().take(120),
                 "title" to profile.title.trim().take(120),
@@ -763,10 +785,21 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
                 "xHandle" to profile.xHandle.trim().take(100),
                 "location" to profile.location.trim().take(120),
                 "tagline" to profile.tagline.trim().take(240),
-                "selectedCardDesignId" to validDesign,
+                "founderBio" to profile.founderBio.trim().take(1500),
+                "goals" to profile.goals.trim().take(1500),
+                "companyTagline" to profile.companyTagline.trim().take(240),
+                "companyMission" to profile.companyMission.trim().take(1000),
+                "selectedCardDesignId" to validPersonalDesign,
+                "businessCardDesignId" to validBusinessDesign,
                 "showQrOnCard" to profile.showQrOnCard,
                 "nfcChipEnabled" to profile.nfcChipEnabled,
                 "onboardingCompleted" to profile.onboardingCompleted,
+                "termsAccepted" to profile.termsAccepted,
+                "termsAcceptedAtMs" to profile.termsAcceptedAtMs.coerceAtLeast(0L),
+                "gmailConnected" to profile.gmailConnected,
+                "gmailEmail" to profile.gmailEmail.trim().take(200),
+                "founderAvatarThumbB64" to profile.founderAvatarThumbB64.take(85000),
+                "companyLogoThumbB64" to profile.companyLogoThumbB64.take(85000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val existing = ref.get().await()
@@ -780,12 +813,132 @@ class PitchFlowRepository(private val db: FirebaseFirestore) : PitchFlowDataSour
             }
         }
 
+    override suspend fun upsertGmailMessages(messages: List<GmailMessageRecord>): Result<Int> =
+        runMutation(OperationType.CREATE, "users/uid/gmailMessages") { uid ->
+            var saved = 0
+            messages.chunked(200).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { msg ->
+                    val safeDocId = msg.gmailMessageId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+                        .ifBlank { return@forEach }
+                    val ref = userRoot(uid).collection("gmailMessages").document(safeDocId)
+                    batch.set(
+                        ref,
+                        mapOf(
+                            "userId" to uid,
+                            "gmailMessageId" to msg.gmailMessageId.take(120),
+                            "gmailThreadId" to msg.gmailThreadId.take(120),
+                            "fromEmail" to msg.fromEmail.take(200),
+                            "fromName" to msg.fromName.take(140),
+                            "toEmail" to msg.toEmail.take(200),
+                            "subject" to msg.subject.take(300),
+                            "snippet" to msg.snippet.take(600),
+                            "bodyPreview" to msg.bodyPreview.take(4000),
+                            "direction" to if (msg.direction == "OUTBOUND") "OUTBOUND" else "INBOUND",
+                            "matchedInvestorId" to msg.matchedInvestorId.take(128),
+                            "matchedInvestorName" to msg.matchedInvestorName.take(140),
+                            "unread" to msg.unread,
+                            "receivedAtMs" to msg.receivedAtMs.coerceAtLeast(0L),
+                            "sentimentTag" to msg.sentimentTag.take(24),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    saved++
+                }
+                batch.commit().await()
+            }
+            saved
+        }
+
+    override suspend fun logAutopilotAction(action: AutopilotActionRecord): Result<Unit> =
+        runMutation(OperationType.CREATE, "users/uid/autopilotActions") { uid ->
+            userRoot(uid).collection("autopilotActions").document().set(
+                mapOf(
+                    "userId" to uid,
+                    "projectId" to action.projectId.take(128),
+                    "actionType" to action.actionType.take(40),
+                    "targetLabel" to action.targetLabel.take(140),
+                    "summary" to action.summary.take(300),
+                    "detail" to action.detail.take(2000),
+                    "applied" to action.applied,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+    override suspend fun savePerkLead(lead: PerkLead): Result<String> =
+        runMutation(OperationType.CREATE, "users/uid/perkLeads") { uid ->
+            require(lead.companyName.isNotBlank()) { "Company or donor name is required" }
+            val ref = if (lead.id.isNotBlank()) {
+                userRoot(uid).collection("perkLeads").document(lead.id)
+            } else {
+                userRoot(uid).collection("perkLeads").document()
+            }
+            val payload = mapOf(
+                "userId" to uid,
+                "projectId" to lead.projectId.take(128),
+                "companyName" to lead.companyName.trim().take(140),
+                "itemOffered" to lead.itemOffered.trim().take(240),
+                "category" to safePerkCategory(lead.category).name,
+                "donorType" to lead.donorType.trim().take(60),
+                "email" to lead.email.trim().take(200),
+                "phone" to lead.phone.trim().take(60),
+                "websiteUrl" to lead.websiteUrl.trim().take(400),
+                "tiktokHandle" to lead.tiktokHandle.trim().take(100),
+                "instagramHandle" to lead.instagramHandle.trim().take(100),
+                "xHandle" to lead.xHandle.trim().take(100),
+                "claimChancePct" to lead.claimChancePct.coerceIn(0L, 100L),
+                "fitReason" to lead.fitReason.trim().take(800),
+                "emailSubject" to lead.emailSubject.trim().take(240),
+                "emailBody" to lead.emailBody.trim().take(4000),
+                "tiktokMessage" to lead.tiktokMessage.trim().take(1000),
+                "instagramMessage" to lead.instagramMessage.trim().take(1000),
+                "xMessage" to lead.xMessage.trim().take(500),
+                "status" to safePerkLeadStatus(lead.status).name,
+                "webVerified" to lead.webVerified,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            ref.id
+        }
+
+    override suspend fun updatePerkLeadStatus(leadId: String, status: PerkLeadStatus): Result<Unit> =
+        runMutation(OperationType.UPDATE, "users/uid/perkLeads/$leadId") { uid ->
+            userRoot(uid).collection("perkLeads").document(leadId).update(
+                mapOf(
+                    "status" to status.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+    override suspend fun updatePerkLeadOutreach(leadId: String, pack: PerkOutreachPack): Result<Unit> =
+        runMutation(OperationType.UPDATE, "users/uid/perkLeads/$leadId") { uid ->
+            userRoot(uid).collection("perkLeads").document(leadId).update(
+                mapOf(
+                    "emailSubject" to pack.emailSubject.trim().take(240),
+                    "emailBody" to pack.emailBody.trim().take(4000),
+                    "tiktokMessage" to pack.tiktokMessage.trim().take(1000),
+                    "instagramMessage" to pack.instagramMessage.trim().take(1000),
+                    "xMessage" to pack.xMessage.trim().take(500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+
+    override suspend fun deletePerkLead(leadId: String): Result<Unit> =
+        runMutation(OperationType.DELETE, "users/uid/perkLeads/$leadId") { uid ->
+            userRoot(uid).collection("perkLeads").document(leadId).delete().await()
+        }
+
     override suspend fun deleteAllUserData(): Result<Unit> =
         runMutation(OperationType.DELETE, "users/uid") { uid ->
             val collections = listOf(
                 "projects", "stages", "investors", "stageEvents",
                 "campaigns", "recipients", "meetings", "tasks",
-                "notes", "advisorMessages", "dnc", "profile"
+                "notes", "advisorMessages", "dnc", "profile",
+                "gmailMessages", "autopilotActions", "perkLeads"
             )
             for (col in collections) {
                 val snap = userRoot(uid).collection(col).get().await()
