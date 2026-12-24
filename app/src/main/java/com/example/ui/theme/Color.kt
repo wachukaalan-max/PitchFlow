@@ -7,55 +7,55 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Reactive palette state backing both MaterialTheme ColorScheme and Zest semantic color tokens
- * so every screen switches smoothly between light and dark Zest palettes.
+ * so every screen switches smoothly between airy light and rich dark Zest playful palettes.
  */
 object ZestThemeState {
     var isDark by mutableStateOf(false)
 }
 
-// --- Static Light Tokens ---
-val ZestLightPrimary = Color(0xFF853EFE)
-val ZestLightPrimarySoft = Color(0xFFE9E4FF)
-val ZestLightOnPrimarySoft = Color(0xFF221D35)
-val ZestLightSecondary = Color(0xFFF49900)
-val ZestLightSecondarySoft = Color(0xFFFFF1D6)
-val ZestLightTertiary = Color(0xFF00A3DD)
-val ZestLightTertiarySoft = Color(0xFFDDF5FC)
-val ZestLightBackground = Color(0xFFF6F5FF)
-val ZestLightSurface = Color(0xFFFEFEFF)
-val ZestLightSurface2 = Color(0xFFEEEBFF)
-val ZestLightInk = Color(0xFF221D35)
-val ZestLightInk2 = Color(0xFF5F5B6E)
-val ZestLightLine = Color(0xFFDDDAEB)
-val ZestLightInverse = Color(0xFF2F2054)
-val ZestLightSuccess = Color(0xFF217B44)
-val ZestLightSuccessSoft = Color(0xFFE2F5EA)
-val ZestLightWarning = Color(0xFFAB6C00)
-val ZestLightWarningSoft = Color(0xFFFFF3DC)
-val ZestLightDanger = Color(0xFFBE423F)
-val ZestLightDangerSoft = Color(0xFFFCE6E6)
+// --- Static Light Tokens (Vibrant Violet · Sunny Mango · Sky Blue) ---
+val ZestLightPrimary = Color(0xFF7C3AED)        // Vibrant violet
+val ZestLightPrimarySoft = Color(0xFFEEE6FF)    // Soft lavender tint
+val ZestLightOnPrimarySoft = Color(0xFF28124D)
+val ZestLightSecondary = Color(0xFFFFA726)      // Sunny mango
+val ZestLightSecondarySoft = Color(0xFFFFF0D4)  // Warm mango cream
+val ZestLightTertiary = Color(0xFF0EA5E9)       // Crisp sky blue
+val ZestLightTertiarySoft = Color(0xFFDDF3FE)   // Airy sky mist
+val ZestLightBackground = Color(0xFFF7F5FF)     // Airy lavender-cloud canvas
+val ZestLightSurface = Color(0xFFFFFFFF)
+val ZestLightSurface2 = Color(0xFFF2EEFC)       // Soft lilac container
+val ZestLightInk = Color(0xFF1F1635)
+val ZestLightInk2 = Color(0xFF605975)
+val ZestLightLine = Color(0xFFE4DEF5)
+val ZestLightInverse = Color(0xFF2A1950)        // Deep playful plum
+val ZestLightSuccess = Color(0xFF12805C)        // Fresh mint-emerald
+val ZestLightSuccessSoft = Color(0xFFDEF7EC)
+val ZestLightWarning = Color(0xFFB86300)        // Deep mango amber
+val ZestLightWarningSoft = Color(0xFFFFF1D6)
+val ZestLightDanger = Color(0xFFD63B4F)         // Crisp berry-coral
+val ZestLightDangerSoft = Color(0xFFFDE6EA)
 
-// --- Static Dark Tokens ---
-val ZestDarkPrimary = Color(0xFFA06DFF)
-val ZestDarkPrimarySoft = Color(0xFF2E2052)
-val ZestDarkOnPrimarySoft = Color(0xFFF2EEFF)
-val ZestDarkSecondary = Color(0xFFFFB433)
-val ZestDarkSecondarySoft = Color(0xFF3A2B12)
-val ZestDarkTertiary = Color(0xFF38C6FF)
-val ZestDarkTertiarySoft = Color(0xFF133345)
-val ZestDarkBackground = Color(0xFF110E1B)
-val ZestDarkSurface = Color(0xFF1A1629)
-val ZestDarkSurface2 = Color(0xFF241F38)
-val ZestDarkInk = Color(0xFFF3F1FF)
-val ZestDarkInk2 = Color(0xFFB3ADC8)
-val ZestDarkLine = Color(0xFF342E4C)
-val ZestDarkInverse = Color(0xFF43317A)
-val ZestDarkSuccess = Color(0xFF4ADE80)
-val ZestDarkSuccessSoft = Color(0xFF133424)
-val ZestDarkWarning = Color(0xFFFBBF24)
-val ZestDarkWarningSoft = Color(0xFF3A2B12)
-val ZestDarkDanger = Color(0xFFFF706D)
-val ZestDarkDangerSoft = Color(0xFF3E1A1E)
+// --- Static Dark Tokens (Rich Velvet Plum · Glowing Violet · Mango · Sky) ---
+val ZestDarkPrimary = Color(0xFFA77BFF)
+val ZestDarkPrimarySoft = Color(0xFF2D1F54)
+val ZestDarkOnPrimarySoft = Color(0xFFF4EEFF)
+val ZestDarkSecondary = Color(0xFFFFBA49)
+val ZestDarkSecondarySoft = Color(0xFF3A2910)
+val ZestDarkTertiary = Color(0xFF38C4FF)
+val ZestDarkTertiarySoft = Color(0xFF103147)
+val ZestDarkBackground = Color(0xFF100C1C)
+val ZestDarkSurface = Color(0xFF1A142B)
+val ZestDarkSurface2 = Color(0xFF241D3A)
+val ZestDarkInk = Color(0xFFF4F1FF)
+val ZestDarkInk2 = Color(0xFFB7B0CC)
+val ZestDarkLine = Color(0xFF352C52)
+val ZestDarkInverse = Color(0xFF3B2873)
+val ZestDarkSuccess = Color(0xFF4ADE9A)
+val ZestDarkSuccessSoft = Color(0xFF113527)
+val ZestDarkWarning = Color(0xFFFFC14D)
+val ZestDarkWarningSoft = Color(0xFF3A2910)
+val ZestDarkDanger = Color(0xFFFF7285)
+val ZestDarkDangerSoft = Color(0xFF401A24)
 
 // --- Dynamic Semantic Tokens (read by screens & components) ---
 val ZestPrimary: Color get() = if (ZestThemeState.isDark) ZestDarkPrimary else ZestLightPrimary
@@ -64,11 +64,11 @@ val ZestPrimarySoft: Color get() = if (ZestThemeState.isDark) ZestDarkPrimarySof
 val ZestOnPrimarySoft: Color get() = if (ZestThemeState.isDark) ZestDarkOnPrimarySoft else ZestLightOnPrimarySoft
 
 val ZestSecondary: Color get() = if (ZestThemeState.isDark) ZestDarkSecondary else ZestLightSecondary
-val ZestOnSecondary: Color get() = if (ZestThemeState.isDark) Color(0xFF1E170A) else ZestLightInk
+val ZestOnSecondary: Color get() = if (ZestThemeState.isDark) Color(0xFF1F1608) else ZestLightInk
 val ZestSecondarySoft: Color get() = if (ZestThemeState.isDark) ZestDarkSecondarySoft else ZestLightSecondarySoft
 
 val ZestTertiary: Color get() = if (ZestThemeState.isDark) ZestDarkTertiary else ZestLightTertiary
-val ZestOnTertiary: Color get() = if (ZestThemeState.isDark) Color(0xFF0A1D28) else Color(0xFFFFFFFF)
+val ZestOnTertiary: Color get() = if (ZestThemeState.isDark) Color(0xFF071B29) else Color(0xFFFFFFFF)
 val ZestTertiarySoft: Color get() = if (ZestThemeState.isDark) ZestDarkTertiarySoft else ZestLightTertiarySoft
 
 val ZestBackground: Color get() = if (ZestThemeState.isDark) ZestDarkBackground else ZestLightBackground

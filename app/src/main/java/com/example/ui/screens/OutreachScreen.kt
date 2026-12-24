@@ -233,8 +233,8 @@ fun OutreachScreen(
         if (showComposer) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item {
                     ZestCard {
@@ -374,8 +374,8 @@ fun OutreachScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (recipients.isEmpty()) {
                     item {
@@ -417,7 +417,7 @@ fun OutreachScreen(
 
                     items(recipients.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L }, key = { it.id }) { r ->
                         val (rLabel, rBg, rFg) = responseStatusVisuals(safeResponseStatus(r.responseStatus))
-                        ZestCard(contentPadding = PaddingValues(14.dp)) {
+                        ZestCard(contentPadding = PaddingValues(18.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(r.firmName, style = MaterialTheme.typography.titleSmall, color = ZestInk)

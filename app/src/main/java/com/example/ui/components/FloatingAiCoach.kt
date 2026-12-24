@@ -27,7 +27,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -97,17 +96,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.core.content.ContextCompat
 import com.example.data.AdvisorMessage
 import com.example.data.AdvisorMode
@@ -129,7 +124,6 @@ import com.example.ui.theme.ZestThemeState
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class CoachSheetTab(val label: String) {
@@ -171,8 +165,8 @@ fun rememberCoachBackdropBlur(isOpen: Boolean): androidx.compose.ui.unit.Dp {
 }
 
 /**
- * Draggable liquid AI Coach bubble that expands with a fluid spring morph into a hovering,
- * non-fullscreen chat card while the entire app behind it is blurred into full focus.
+ * Fixed (non-draggable) liquid AI Coach bubble anchored cleanly above the curved floating dock.
+ * Expands with a fluid spring morph into a hovering chat box while blurring the app behind it.
  */
 @Composable
 fun FloatingAiCoachOverlay(
@@ -189,7 +183,6 @@ fun FloatingAiCoachOverlay(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
 
     BackHandler(enabled = isOpen) {
@@ -330,49 +323,8 @@ fun FloatingAiCoachOverlay(
         label = "liquid_corner_radius"
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val containerW = with(density) { maxWidth.toPx() }
-        val containerH = with(density) { maxHeight.toPx() }
-        val bubbleSizeDp = 60.dp
-        val bubblePx = with(density) { bubbleSizeDp.toPx() }
-        val edgeMarginPx = with(density) { 16.dp.toPx() }
-        val topSafePx = with(density) { 78.dp.toPx() }
-        val bottomSafePx = with(density) { 102.dp.toPx() }
-
-        val defaultX = (containerW - bubblePx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
-        val defaultY = (containerH - bubblePx - bottomSafePx).coerceAtLeast(topSafePx)
-
-        var hasDragged by remember { mutableStateOf(false) }
-        var targetX by remember { mutableFloatStateOf(defaultX) }
-        var targetY by remember { mutableFloatStateOf(defaultY) }
-        var isDragging by remember { mutableStateOf(false) }
-
-        LaunchedEffect(containerW, containerH) {
-            if (!hasDragged) {
-                targetX = defaultX
-                targetY = defaultY
-            } else {
-                targetX = targetX.coerceIn(edgeMarginPx, (containerW - bubblePx - edgeMarginPx).coerceAtLeast(edgeMarginPx))
-                targetY = targetY.coerceIn(topSafePx, (containerH - bubblePx - bottomSafePx).coerceAtLeast(topSafePx))
-            }
-        }
-
-        val animatedBubbleX by animateFloatAsState(
-            targetValue = targetX,
-            animationSpec = if (isDragging) spring(stiffness = Spring.StiffnessHigh) else spring(
-                dampingRatio = 0.68f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "bubble_snap_x"
-        )
-        val animatedBubbleY by animateFloatAsState(
-            targetValue = targetY,
-            animationSpec = if (isDragging) spring(stiffness = Spring.StiffnessHigh) else spring(
-                dampingRatio = 0.72f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "bubble_snap_y"
-        )
+    Box(modifier = modifier.fillMaxSize()) {
+        val bubbleSizeDp = 58.dp
 
         // Focus scrim blocking background interactions while everything behind is blurred.
         if (scrimAlpha > 0.01f) {
@@ -400,27 +352,13 @@ fun FloatingAiCoachOverlay(
 
         // Hovering liquid chat box (big enough for deep coaching, NOT full page).
         if (morphAlpha > 0.01f) {
-            val bubbleCenterXFraction = ((animatedBubbleX + bubblePx / 2f) / containerW.coerceAtLeast(1f)).coerceIn(0.1f, 0.9f)
-            val bubbleCenterYFraction = ((animatedBubbleY + bubblePx / 2f) / containerH.coerceAtLeast(1f)).coerceIn(0.1f, 0.9f)
-
-            val translateX = lerp(
-                start = (animatedBubbleX + bubblePx / 2f - containerW / 2f).dp / density.density,
-                stop = 0.dp,
-                fraction = morphAlpha
-            )
-            val translateY = lerp(
-                start = (animatedBubbleY + bubblePx / 2f - containerH / 2f).dp / density.density,
-                stop = 0.dp,
-                fraction = morphAlpha
-            )
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val shape = RoundedCornerShape(cardCornerRadius)
@@ -438,13 +376,11 @@ fun FloatingAiCoachOverlay(
                         .heightIn(min = 380.dp, max = 660.dp)
                         .graphicsLayer {
                             transformOrigin = TransformOrigin(
-                                pivotFractionX = 0.5f + (bubbleCenterXFraction - 0.5f) * (1f - morphAlpha) * 0.4f,
-                                pivotFractionY = 0.5f + (bubbleCenterYFraction - 0.5f) * (1f - morphAlpha) * 0.4f
+                                pivotFractionX = 0.84f,
+                                pivotFractionY = 0.88f
                             )
                             scaleX = morphScaleX
                             scaleY = morphScaleY
-                            translationX = with(density) { translateX.toPx() } * 0.25f
-                            translationY = with(density) { translateY.toPx() } * 0.25f
                             alpha = morphAlpha
                         }
                         .shadow(
@@ -454,7 +390,7 @@ fun FloatingAiCoachOverlay(
                             spotColor = tertiaryColor.copy(alpha = 0.35f)
                         )
                         .clip(shape)
-                        .background(surfaceColor.copy(alpha = if (ZestThemeState.isDark) 0.94f else 0.97f))
+                        .background(surfaceColor.copy(alpha = if (ZestThemeState.isDark) 0.94f else 0.98f))
                         .drawBehind {
                             // Ambient liquid gradient blobs floating gently behind the chat content.
                             val w = size.width
@@ -474,7 +410,7 @@ fun FloatingAiCoachOverlay(
                             val b2y = h * (0.84f + 0.09f * cos(liquidPhase * 1.2f))
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    colors = listOf(tertiaryColor.copy(alpha = 0.13f), Color.Transparent),
+                                    colors = listOf(tertiaryColor.copy(alpha = 0.14f), Color.Transparent),
                                     center = Offset(b2x, b2y),
                                     radius = w * 0.52f
                                 ),
@@ -485,7 +421,7 @@ fun FloatingAiCoachOverlay(
                             val rimStroke = if (isBusy) 3.2.dp.toPx() else 2.2.dp.toPx()
                             val shift = (liquidPhase / (2f * PI.toFloat())) * w
                             val borderBrush = Brush.linearGradient(
-                                colors = listOf(primaryColor, tertiaryColor, secondaryColor.copy(alpha = 0.85f), primaryColor),
+                                colors = listOf(primaryColor, tertiaryColor, secondaryColor.copy(alpha = 0.9f), primaryColor),
                                 start = Offset(-w * 0.5f + shift, 0f),
                                 end = Offset(w * 0.8f + shift, h)
                             )
@@ -538,13 +474,15 @@ fun FloatingAiCoachOverlay(
             }
         }
 
-        // Draggable Floating Liquid Bubble (hidden while expanded).
+        // Fixed (non-draggable) floating liquid bubble anchored cleanly above the pill dock.
         AnimatedVisibility(
             visible = !isOpen,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(140)),
             modifier = Modifier
-                .offset { IntOffset(animatedBubbleX.roundToInt(), animatedBubbleY.roundToInt()) }
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 20.dp, bottom = 96.dp)
         ) {
             LiquidCoachBubble(
                 bubbleSize = bubbleSizeDp,
@@ -552,39 +490,7 @@ fun FloatingAiCoachOverlay(
                 pulseScale = pulseScale,
                 isBusy = chatStreamingState is AsyncUiState.Loading || chatStreamingState is AsyncUiState.Streaming,
                 hasUnreadError = chatStreamingState is AsyncUiState.Error,
-                onClick = { onOpenChange(true) },
-                modifier = Modifier
-                    .pointerInput(containerW, containerH) {
-                        detectDragGestures(
-                            onDragStart = {
-                                hasDragged = true
-                                isDragging = true
-                            },
-                            onDragEnd = {
-                                isDragging = false
-                                val centerX = targetX + bubblePx / 2f
-                                targetX = if (centerX < containerW / 2f) {
-                                    edgeMarginPx
-                                } else {
-                                    (containerW - bubblePx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
-                                }
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                targetX = (targetX + dragAmount.x).coerceIn(
-                                    edgeMarginPx,
-                                    (containerW - bubblePx - edgeMarginPx).coerceAtLeast(edgeMarginPx)
-                                )
-                                targetY = (targetY + dragAmount.y).coerceIn(
-                                    topSafePx,
-                                    (containerH - bubblePx - bottomSafePx).coerceAtLeast(topSafePx)
-                                )
-                            }
-                        )
-                    }
+                onClick = { onOpenChange(true) }
             )
         }
     }

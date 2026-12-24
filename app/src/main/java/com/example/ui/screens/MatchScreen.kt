@@ -121,8 +121,8 @@ fun MatchScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
             ZestInverseCard(contentPadding = PaddingValues(0.dp)) {

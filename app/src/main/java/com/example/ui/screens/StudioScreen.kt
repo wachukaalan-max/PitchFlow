@@ -6,12 +6,20 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.CalendarContract
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,32 +27,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,14 +72,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.AdvisorMessage
 import com.example.data.AdvisorMode
-import com.example.data.AdvisorRole
 import com.example.data.AsyncUiState
 import com.example.data.Campaign
 import com.example.data.CampaignRecipient
@@ -101,25 +114,32 @@ import com.example.ui.defaultTomorrowNineAmMs
 import com.example.ui.theme.ZestDanger
 import com.example.ui.theme.ZestInk
 import com.example.ui.theme.ZestInk2
+import com.example.ui.theme.ZestInverse
+import com.example.ui.theme.ZestLine
 import com.example.ui.theme.ZestPrimary
 import com.example.ui.theme.ZestPrimarySoft
 import com.example.ui.theme.ZestSecondary
 import com.example.ui.theme.ZestSecondarySoft
 import com.example.ui.theme.ZestSuccess
 import com.example.ui.theme.ZestSuccessSoft
+import com.example.ui.theme.ZestSurface
 import com.example.ui.theme.ZestSurface2
+import com.example.ui.theme.ZestTertiary
+import com.example.ui.theme.ZestTertiarySoft
 import com.example.ui.theme.ZestWarning
 import com.example.ui.theme.ZestWarningSoft
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class StudioSubTab(val label: String) {
-    TASKS("Tasks"),
-    SCHEDULE("Schedule"),
-    COACH("AI Coach"),
-    CSV("CSV"),
-    SETTINGS("Settings")
+private enum class StudioDestination(val title: String, val subtitle: String) {
+    HUB("Studio", "Calm workspace tools"),
+    TASKS("Follow-Up Tasks", "Stay ahead of every investor reply"),
+    SCHEDULE("Call Schedule", "Upcoming intros & partner pitches"),
+    MEMO("Investment Memo", "Tighten your problem, moat & ask"),
+    BRIEFING("Daily Briefing", "60-second spoken executive recap"),
+    CSV("CSV Tools", "Import spreadsheets or export metrics"),
+    SETTINGS("Settings & DNC", "Theme, limits, alerts & security")
 }
 
 @Composable
@@ -170,59 +190,449 @@ fun StudioScreen(
     onSignOut: () -> Unit,
     onDeleteAllData: () -> Unit
 ) {
-    var subTab by remember { mutableStateOf(StudioSubTab.TASKS) }
+    var destination by remember { mutableStateOf(StudioDestination.HUB) }
 
     LaunchedEffect(openTasksSignal) {
-        if (openTasksSignal > 0) subTab = StudioSubTab.TASKS
+        if (openTasksSignal > 0) destination = StudioDestination.TASKS
+    }
+
+    BackHandler(enabled = destination != StudioDestination.HUB) {
+        destination = StudioDestination.HUB
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            StudioSubTab.entries.forEach { tab ->
-                val badge = if (tab == StudioSubTab.TASKS && unresponsiveDetails.isNotEmpty()) " (${unresponsiveDetails.size})" else ""
-                ZestFilterPill("${tab.label}$badge", subTab == tab, { subTab = tab })
+        if (destination != StudioDestination.HUB) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = { destination = StudioDestination.HUB },
+                    modifier = Modifier.testTag("studio_back_to_hub_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Studio",
+                        tint = ZestInk
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = destination.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ZestInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = destination.subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
-        when (subTab) {
-            StudioSubTab.TASKS -> TasksSection(
-                activeProject = activeProject,
-                investors = investors,
-                tasks = tasks,
-                unresponsiveDetails = unresponsiveDetails,
-                preferences = preferences,
-                onAddTask = onAddTask,
-                onToggleTask = onToggleTask,
-                onSnoozeTask = onSnoozeTask,
-                onRescheduleTask = onRescheduleTask,
-                onDeleteTask = onDeleteTask,
-                onScheduleUnresponsive = onScheduleUnresponsive,
-                onAutoScheduleAllUnresponsive = onAutoScheduleAllUnresponsive,
-                onSendTestReminder = onSendTestReminder,
-                onUpdateNotifications = onUpdateNotifications,
-                onNotify = onNotify
-            )
-            StudioSubTab.SCHEDULE -> ScheduleSection(activeProject, investors, meetings, onScheduleMeeting, onUpdateMeetingOutcome)
-            StudioSubTab.COACH -> CoachAndMemoSection(
-                activeProject, advisorMessages, briefingState, chatStreamingState,
-                onGenerateBriefing, onSaveMemo, onSendAdvisorMessage, onOpenAiCoach, onNotify
-            )
-            StudioSubTab.CSV -> CsvSection(activeProject, stages, investors, campaigns, recipients, onImportCsvInvestors, onNotify)
-            StudioSubTab.SETTINGS -> SettingsSection(
-                userEmail, preferences, dncEntries,
-                onAddDnc, onRemoveDnc, onUpdateDailyLimit, onUpdateOptOut,
-                onUpdateFollowUpDays, onUpdateNotifications, onUpdateMeetingReminders,
-                onUpdateQuietHours, onUpdateReminderCadence, onUpdateAppLock, onUpdateThemeMode,
-                onSendTestReminder, onCheckUnresponsiveNow,
-                onNotify, onSignOut, onDeleteAllData
+        AnimatedContent(
+            targetState = destination,
+            transitionSpec = {
+                if (targetState == StudioDestination.HUB) {
+                    (fadeIn() + slideInHorizontally { -it / 6 }) togetherWith (fadeOut() + slideOutHorizontally { it / 6 })
+                } else {
+                    (fadeIn() + slideInHorizontally { it / 6 }) togetherWith (fadeOut() + slideOutHorizontally { -it / 6 })
+                }
+            },
+            label = "studio_destination_anim",
+            modifier = Modifier.fillMaxSize()
+        ) { current ->
+            when (current) {
+                StudioDestination.HUB -> StudioBentoHub(
+                    activeProject = activeProject,
+                    openTaskCount = tasks.count { !it.completed },
+                    unresponsiveCount = unresponsiveDetails.size,
+                    upcomingMeetingCount = meetings.count { it.status == MeetingStatus.SCHEDULED.name },
+                    investorCount = investors.size,
+                    dncCount = dncEntries.size,
+                    dailyLimit = preferences.dailySendLimit,
+                    themeMode = preferences.themeMode,
+                    briefingReady = briefingState is AsyncUiState.Success,
+                    onOpen = { destination = it },
+                    onOpenAiCoach = onOpenAiCoach
+                )
+                StudioDestination.TASKS -> TasksSection(
+                    activeProject = activeProject,
+                    investors = investors,
+                    tasks = tasks,
+                    unresponsiveDetails = unresponsiveDetails,
+                    preferences = preferences,
+                    onAddTask = onAddTask,
+                    onToggleTask = onToggleTask,
+                    onSnoozeTask = onSnoozeTask,
+                    onRescheduleTask = onRescheduleTask,
+                    onDeleteTask = onDeleteTask,
+                    onScheduleUnresponsive = onScheduleUnresponsive,
+                    onAutoScheduleAllUnresponsive = onAutoScheduleAllUnresponsive,
+                    onSendTestReminder = onSendTestReminder,
+                    onUpdateNotifications = onUpdateNotifications,
+                    onNotify = onNotify
+                )
+                StudioDestination.SCHEDULE -> ScheduleSection(
+                    activeProject = activeProject,
+                    meetings = meetings,
+                    onScheduleMeeting = onScheduleMeeting,
+                    onUpdateMeetingOutcome = onUpdateMeetingOutcome
+                )
+                StudioDestination.MEMO -> InvestmentMemoSection(
+                    activeProject = activeProject,
+                    onSaveMemo = onSaveMemo
+                )
+                StudioDestination.BRIEFING -> DailyBriefingSection(
+                    briefingState = briefingState,
+                    onGenerateBriefing = onGenerateBriefing
+                )
+                StudioDestination.CSV -> CsvSection(
+                    activeProject = activeProject,
+                    stages = stages,
+                    investors = investors,
+                    campaigns = campaigns,
+                    recipients = recipients,
+                    onImportCsvInvestors = onImportCsvInvestors,
+                    onNotify = onNotify
+                )
+                StudioDestination.SETTINGS -> SettingsSection(
+                    userEmail = userEmail,
+                    preferences = preferences,
+                    dncEntries = dncEntries,
+                    onAddDnc = onAddDnc,
+                    onRemoveDnc = onRemoveDnc,
+                    onUpdateDailyLimit = onUpdateDailyLimit,
+                    onUpdateOptOut = onUpdateOptOut,
+                    onUpdateFollowUpDays = onUpdateFollowUpDays,
+                    onUpdateNotifications = onUpdateNotifications,
+                    onUpdateMeetingReminders = onUpdateMeetingReminders,
+                    onUpdateQuietHours = onUpdateQuietHours,
+                    onUpdateReminderCadence = onUpdateReminderCadence,
+                    onUpdateAppLock = onUpdateAppLock,
+                    onUpdateThemeMode = onUpdateThemeMode,
+                    onSendTestReminder = onSendTestReminder,
+                    onCheckUnresponsiveNow = onCheckUnresponsiveNow,
+                    onNotify = onNotify,
+                    onSignOut = onSignOut,
+                    onDeleteAllData = onDeleteAllData
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioBentoHub(
+    activeProject: Project?,
+    openTaskCount: Int,
+    unresponsiveCount: Int,
+    upcomingMeetingCount: Int,
+    investorCount: Int,
+    dncCount: Int,
+    dailyLimit: Int,
+    themeMode: String,
+    briefingReady: Boolean,
+    onOpen: (StudioDestination) -> Unit,
+    onOpenAiCoach: () -> Unit
+) {
+    val memoWords = remember(activeProject?.investmentMemo) {
+        val raw = activeProject?.investmentMemo.orEmpty().trim()
+        if (raw.isEmpty()) 0 else raw.split(Regex("\\s+")).size
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
+                Text(
+                    text = "Studio",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = ZestInk
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = activeProject?.let { "Calm, focused tools for ${it.name}" }
+                        ?: "Pick any tool below to work distraction-free",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ZestInk2
+                )
+            }
+        }
+
+        // Hero wide tile: Follow-Up Tasks (Sunny Mango)
+        item {
+            BentoWideTile(
+                title = "Follow-Up Tasks",
+                subtitle = when {
+                    unresponsiveCount > 0 -> "$unresponsiveCount investor(s) waiting past SLA · $openTaskCount open"
+                    openTaskCount > 0 -> "$openTaskCount scheduled follow-up reminder(s)"
+                    else -> "All caught up — schedule your next nudge"
+                },
+                badgeText = if (unresponsiveCount > 0) "$unresponsiveCount urgent" else "$openTaskCount open",
+                icon = Icons.Rounded.CheckCircle,
+                containerColor = ZestSecondarySoft,
+                accentColor = ZestWarning,
+                badgeBg = ZestSecondary.copy(alpha = 0.25f),
+                testTag = "studio_tile_tasks",
+                onClick = { onOpen(StudioDestination.TASKS) }
             )
         }
+
+        // 2-column row: Call Schedule (Sky Blue) + Investment Memo (Vibrant Violet)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                BentoSquareTile(
+                    title = "Calls",
+                    metric = "$upcomingMeetingCount",
+                    caption = "upcoming calls",
+                    icon = Icons.Rounded.CalendarMonth,
+                    containerColor = ZestTertiarySoft,
+                    accentColor = ZestTertiary,
+                    modifier = Modifier.weight(1f),
+                    testTag = "studio_tile_schedule",
+                    onClick = { onOpen(StudioDestination.SCHEDULE) }
+                )
+                BentoSquareTile(
+                    title = "Memo",
+                    metric = if (memoWords > 0) "${memoWords}w" else "Draft",
+                    caption = if (memoWords > 0) "saved thesis" else "tap to write",
+                    icon = Icons.Rounded.Description,
+                    containerColor = ZestPrimarySoft,
+                    accentColor = ZestPrimary,
+                    modifier = Modifier.weight(1f),
+                    testTag = "studio_tile_memo",
+                    onClick = { onOpen(StudioDestination.MEMO) }
+                )
+            }
+        }
+
+        // Hero wide inverse tile: Daily Spoken Briefing (Deep Plum)
+        item {
+            ZestCard(
+                onClick = { onOpen(StudioDestination.BRIEFING) },
+                containerColor = ZestInverse,
+                borderColor = ZestPrimary.copy(alpha = 0.4f),
+                contentPadding = PaddingValues(22.dp),
+                modifier = Modifier.testTag("studio_tile_briefing")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ZestSecondary, modifier = Modifier.size(26.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily Briefing", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (briefingReady) "60-second audio recap ready to play" else "Generate your 60s morning recap",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Open Daily Briefing",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        // 2-column row: CSV Tools (Mint) + Settings & DNC (Neutral Surface)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                BentoSquareTile(
+                    title = "CSV Tools",
+                    metric = "$investorCount",
+                    caption = "rows portable",
+                    icon = Icons.Rounded.TableChart,
+                    containerColor = ZestSuccessSoft,
+                    accentColor = ZestSuccess,
+                    modifier = Modifier.weight(1f),
+                    testTag = "studio_tile_csv",
+                    onClick = { onOpen(StudioDestination.CSV) }
+                )
+                BentoSquareTile(
+                    title = "Settings",
+                    metric = "$dailyLimit/d",
+                    caption = "${themeMode.lowercase().replaceFirstChar { it.uppercaseChar() }} · $dncCount DNC",
+                    icon = Icons.Rounded.Tune,
+                    containerColor = ZestSurface,
+                    accentColor = ZestPrimary,
+                    borderColor = ZestLine,
+                    modifier = Modifier.weight(1f),
+                    testTag = "studio_tile_settings",
+                    onClick = { onOpen(StudioDestination.SETTINGS) }
+                )
+            }
+        }
+
+        // Subtle calm note pointing to the fixed AI Coach bubble (no inline scrollable chat clutter)
+        item {
+            Surface(
+                onClick = onOpenAiCoach,
+                shape = RoundedCornerShape(22.dp),
+                color = ZestSurface2.copy(alpha = 0.75f),
+                border = BorderStroke(1.dp, ZestLine),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("studio_coach_hint_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ZestPrimary, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "AI Coach lives in the glowing bubble below — tap anytime for focused chat.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BentoWideTile(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    icon: ImageVector,
+    containerColor: Color,
+    accentColor: Color,
+    badgeBg: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    ZestCard(
+        onClick = onClick,
+        containerColor = containerColor,
+        borderColor = accentColor.copy(alpha = 0.25f),
+        contentPadding = PaddingValues(22.dp),
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accentColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(26.dp))
+            }
+            ZestStatusBadge(label = badgeText, bgColor = badgeBg, fgColor = accentColor)
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleLarge, color = ZestInk)
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ZestInk2)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = accentColor, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun BentoSquareTile(
+    title: String,
+    metric: String,
+    caption: String,
+    icon: ImageVector,
+    containerColor: Color,
+    accentColor: Color,
+    borderColor: Color = accentColor.copy(alpha = 0.22f),
+    modifier: Modifier = Modifier,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    ZestCard(
+        onClick = onClick,
+        containerColor = containerColor,
+        borderColor = borderColor,
+        contentPadding = PaddingValues(20.dp),
+        modifier = modifier.testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(accentColor.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = metric,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = ZestInk,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = ZestInk,
+            maxLines = 1
+        )
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.labelSmall,
+            color = ZestInk2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -262,21 +672,19 @@ private fun TasksSection(
     val upcomingTasks = openTasks.filter { it.dueAtEpochMs > endOfToday }
     val completedTasks = remember(tasks) { tasks.filter { it.completed }.sortedByDescending { it.updatedAt?.toDate()?.time ?: 0L } }
     val unscheduledUnresponsive = unresponsiveDetails.filter { !it.hasOpenTask }
-
     val hasPerm = NotificationHelper.hasNotificationPermission(context)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Notification Permission / Status Strip
         if (!preferences.notificationsEnabled || !hasPerm) {
             item {
                 ZestCard(
                     containerColor = ZestWarningSoft,
                     borderColor = ZestSecondary.copy(alpha = 0.5f),
-                    contentPadding = PaddingValues(12.dp)
+                    contentPadding = PaddingValues(18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -285,8 +693,9 @@ private fun TasksSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Enable reminder alerts", style = MaterialTheme.typography.titleSmall, color = ZestInk)
-                            Text("Receive scheduled notifications for unresponsive investors.", style = MaterialTheme.typography.labelSmall, color = ZestInk2)
+                            Text("Get nudges when investors go quiet.", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
                         }
+                        Spacer(Modifier.width(12.dp))
                         ZestPillButton(
                             text = "Enable",
                             icon = Icons.Rounded.NotificationsActive,
@@ -305,12 +714,11 @@ private fun TasksSection(
             }
         }
 
-        // Top Scheduler Bar
         if (activeProject != null) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ZestPillButton(
                         text = "Schedule Follow-Up",
@@ -334,23 +742,19 @@ private fun TasksSection(
             }
         }
 
-        // Unresponsive Investors Queue
         if (unresponsiveDetails.isNotEmpty()) {
             item {
                 ZestSectionHeader(
-                    title = "Unresponsive Investors (${unresponsiveDetails.size})",
-                    subtitle = "Awaiting reply past follow-up SLA",
-                    actionLabel = if (unscheduledUnresponsive.isNotEmpty()) "Schedule All (${unscheduledUnresponsive.size})" else null,
+                    title = "Unresponsive (${unresponsiveDetails.size})",
+                    subtitle = "Past your follow-up SLA",
+                    actionLabel = if (unscheduledUnresponsive.isNotEmpty()) "Schedule All" else null,
                     onAction = if (unscheduledUnresponsive.isNotEmpty()) {
                         { onAutoScheduleAllUnresponsive(unscheduledUnresponsive) }
                     } else null
                 )
             }
             items(unresponsiveDetails, key = { "unresp_${it.investor.id}" }) { info ->
-                UnresponsiveInvestorCard(
-                    info = info,
-                    onScheduleClick = { onScheduleUnresponsive(info) }
-                )
+                UnresponsiveInvestorCard(info = info, onScheduleClick = { onScheduleUnresponsive(info) })
             }
         }
 
@@ -359,7 +763,7 @@ private fun TasksSection(
                 ZestEmptyState(
                     icon = Icons.Rounded.Event,
                     title = "All caught up",
-                    description = "Schedule follow-up reminders here or from any investor record. Unresponsive investors past your SLA will automatically appear here.",
+                    description = "Schedule follow-up reminders here or directly from any investor record.",
                     actionText = if (activeProject != null) "Schedule Follow-Up" else null,
                     onAction = if (activeProject != null) { { showCreateSheet = true } } else null
                 )
@@ -367,62 +771,27 @@ private fun TasksSection(
         }
 
         if (overdueTasks.isNotEmpty()) {
-            item {
-                ZestSectionHeader(title = "Overdue (${overdueTasks.size})", subtitle = "Needs immediate follow-up")
-            }
+            item { ZestSectionHeader(title = "Overdue (${overdueTasks.size})", subtitle = "Needs attention today") }
             items(overdueTasks, key = { "ov_${it.id}" }) { task ->
-                FollowUpTaskRow(
-                    task = task,
-                    onToggle = { onToggleTask(task) },
-                    onSnooze = { onSnoozeTask(task, 2) },
-                    onReschedule = { editingTask = task },
-                    onDelete = { onDeleteTask(task) }
-                )
+                FollowUpTaskRow(task, { onToggleTask(task) }, { onSnoozeTask(task, 2) }, { editingTask = task }, { onDeleteTask(task) })
             }
         }
-
         if (dueTodayTasks.isNotEmpty()) {
-            item {
-                ZestSectionHeader(title = "Due Today (${dueTodayTasks.size})")
-            }
+            item { ZestSectionHeader(title = "Due Today (${dueTodayTasks.size})") }
             items(dueTodayTasks, key = { "td_${it.id}" }) { task ->
-                FollowUpTaskRow(
-                    task = task,
-                    onToggle = { onToggleTask(task) },
-                    onSnooze = { onSnoozeTask(task, 2) },
-                    onReschedule = { editingTask = task },
-                    onDelete = { onDeleteTask(task) }
-                )
+                FollowUpTaskRow(task, { onToggleTask(task) }, { onSnoozeTask(task, 2) }, { editingTask = task }, { onDeleteTask(task) })
             }
         }
-
         if (upcomingTasks.isNotEmpty()) {
-            item {
-                ZestSectionHeader(title = "Upcoming (${upcomingTasks.size})")
-            }
+            item { ZestSectionHeader(title = "Upcoming (${upcomingTasks.size})") }
             items(upcomingTasks, key = { "up_${it.id}" }) { task ->
-                FollowUpTaskRow(
-                    task = task,
-                    onToggle = { onToggleTask(task) },
-                    onSnooze = { onSnoozeTask(task, 2) },
-                    onReschedule = { editingTask = task },
-                    onDelete = { onDeleteTask(task) }
-                )
+                FollowUpTaskRow(task, { onToggleTask(task) }, { onSnoozeTask(task, 2) }, { editingTask = task }, { onDeleteTask(task) })
             }
         }
-
         if (completedTasks.isNotEmpty()) {
-            item {
-                ZestSectionHeader(title = "Completed (${completedTasks.size})")
-            }
+            item { ZestSectionHeader(title = "Completed (${completedTasks.size})") }
             items(completedTasks.take(10), key = { "done_${it.id}" }) { task ->
-                FollowUpTaskRow(
-                    task = task,
-                    onToggle = { onToggleTask(task) },
-                    onSnooze = { onSnoozeTask(task, 2) },
-                    onReschedule = { editingTask = task },
-                    onDelete = { onDeleteTask(task) }
-                )
+                FollowUpTaskRow(task, { onToggleTask(task) }, { onSnoozeTask(task, 2) }, { editingTask = task }, { onDeleteTask(task) })
             }
         }
     }
@@ -438,10 +807,7 @@ private fun TasksSection(
                     activeProject.id,
                     inv?.id.orEmpty(),
                     inv?.contactName?.ifEmpty { inv.firmName } ?: activeProject.name,
-                    title,
-                    dueMs,
-                    prio,
-                    notes
+                    title, dueMs, prio, notes
                 )
             },
             onDismiss = { showCreateSheet = false }
@@ -466,7 +832,6 @@ private fun TasksSection(
 @Composable
 private fun ScheduleSection(
     activeProject: Project?,
-    investors: List<Investor>,
     meetings: List<Meeting>,
     onScheduleMeeting: (Meeting) -> Unit,
     onUpdateMeetingOutcome: (String, MeetingStatus, String, String) -> Unit
@@ -479,25 +844,26 @@ private fun ScheduleSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (activeProject != null) {
             item {
                 ZestCard {
-                    Text("Schedule Investor Call", style = MaterialTheme.typography.titleSmall, color = ZestInk)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(title, { title = it }, label = { Text("Meeting Title") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(attendees, { attendees = it }, label = { Text("Attendee Email(s)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(meetUrl, { meetUrl = it }, label = { Text("Meet / Video Link (optional)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
+                    Text("New Investor Call", style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(title, { title = it }, label = { Text("Meeting Title") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(attendees, { attendees = it }, label = { Text("Attendee Email(s)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(meetUrl, { meetUrl = it }, label = { Text("Meet / Video Link (optional)") }, singleLine = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(14.dp))
                     val startMs = System.currentTimeMillis() + 86_400_000L
                     val endMs = startMs + 30 * 60_000L
                     ZestPillButton(
                         text = "Save & Open Calendar",
                         icon = Icons.Rounded.CalendarMonth,
+                        containerColor = ZestTertiary,
                         enabled = title.isNotBlank(),
                         onClick = {
                             onScheduleMeeting(
@@ -540,24 +906,24 @@ private fun ScheduleSection(
             }
         } else {
             items(meetings.sortedByDescending { it.startAtEpochMs }, key = { it.id }) { m ->
-                ZestCard(contentPadding = PaddingValues(14.dp)) {
+                ZestCard(contentPadding = PaddingValues(18.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(m.title, style = MaterialTheme.typography.titleSmall, color = ZestInk)
-                            Text(fmt.format(Date(m.startAtEpochMs)) + if (m.attendees.isNotBlank()) " · ${m.attendees}" else "", style = MaterialTheme.typography.labelSmall, color = ZestInk2)
+                            Text(fmt.format(Date(m.startAtEpochMs)) + if (m.attendees.isNotBlank()) " · ${m.attendees}" else "", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
                         }
-                        ZestStatusBadge(m.status, ZestPrimarySoft, ZestPrimary)
+                        ZestStatusBadge(m.status, ZestTertiarySoft, ZestTertiary)
                     }
                     if (m.status == MeetingStatus.SCHEDULED.name) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ZestFilterPill("Interested", false, { onUpdateMeetingOutcome(m.id, MeetingStatus.COMPLETED, "Interested", m.notes) })
                             ZestFilterPill("Diligence", false, { onUpdateMeetingOutcome(m.id, MeetingStatus.COMPLETED, "Diligence", m.notes) })
                             ZestFilterPill("Pass", false, { onUpdateMeetingOutcome(m.id, MeetingStatus.COMPLETED, "Pass", m.notes) })
                         }
                     } else if (m.outcome.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("Outcome: ${m.outcome}", style = MaterialTheme.typography.labelSmall, color = ZestSuccess)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Outcome: ${m.outcome}", style = MaterialTheme.typography.labelMedium, color = ZestSuccess)
                     }
                 }
             }
@@ -566,21 +932,71 @@ private fun ScheduleSection(
 }
 
 @Composable
-private fun CoachAndMemoSection(
+private fun InvestmentMemoSection(
     activeProject: Project?,
-    advisorMessages: List<AdvisorMessage>,
+    onSaveMemo: (String, String) -> Unit
+) {
+    var memoText by remember(activeProject?.id) { mutableStateOf(activeProject?.investmentMemo ?: "") }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        if (activeProject == null) {
+            item {
+                ZestEmptyState(
+                    icon = Icons.Rounded.Description,
+                    title = "Create a project first",
+                    description = "Your investment memo saves straight to your active fundraising round."
+                )
+            }
+            return@LazyColumn
+        }
+        item {
+            ZestCard(containerColor = ZestPrimarySoft.copy(alpha = 0.45f), borderColor = ZestPrimary.copy(alpha = 0.25f)) {
+                Text(
+                    text = "Core narrative for ${activeProject.name}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ZestInk
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Keep your wedge, traction proof, moat, and use of funds crisp and ready to share.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZestInk2
+                )
+            }
+        }
+        item {
+            ZestCard {
+                OutlinedTextField(
+                    value = memoText,
+                    onValueChange = { memoText = it },
+                    placeholder = { Text("Problem, wedge, traction, moat, and use of funds…") },
+                    minLines = 10,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(14.dp))
+                ZestPillButton(
+                    text = "Save Memo",
+                    icon = Icons.Rounded.CheckCircle,
+                    onClick = { onSaveMemo(activeProject.id, memoText) },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "studio_save_memo_btn"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyBriefingSection(
     briefingState: AsyncUiState<String>,
-    chatStreamingState: AsyncUiState<String>,
-    onGenerateBriefing: () -> Unit,
-    onSaveMemo: (String, String) -> Unit,
-    onSendAdvisorMessage: (Project, AdvisorMode, String) -> Unit,
-    onOpenAiCoach: () -> Unit,
-    onNotify: (String) -> Unit
+    onGenerateBriefing: () -> Unit
 ) {
     val context = LocalContext.current
-    var mode by remember { mutableStateOf(AdvisorMode.DILIGENCE) }
-    var prompt by remember { mutableStateOf("") }
-    var memoText by remember(activeProject?.id) { mutableStateOf(activeProject?.investmentMemo ?: "") }
     var isSpeaking by remember { mutableStateOf(false) }
 
     val tts = remember(context) {
@@ -596,43 +1012,30 @@ private fun CoachAndMemoSection(
         onDispose { tts.stop(); tts.shutdown() }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
-        val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) prompt = spoken
-    }
-
-    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            runCatching {
-                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Deliver your pitch or ask your advisor")
-                }
-                speechLauncher.launch(i)
-            }.onFailure { onNotify("Speech recognition is not available on this device.") }
-        } else {
-            onNotify("Microphone permission is required for voice pitch practice.")
-        }
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Spoken Daily Briefing Card
         item {
             ZestInverseCard {
-                Text("Spoken Daily Briefing", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Spacer(Modifier.height(4.dp))
-                Text("60-second audio recap of capital raised, open/CTR/reply metrics, and stalled deals.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f))
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = ZestSecondary, modifier = Modifier.size(34.dp))
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Spoken Daily Briefing", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "60-second audio recap of capital raised, open/CTR/reply metrics, and stalled investor deals.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.82f)
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ZestPillButton(
                         text = if (briefingState is AsyncUiState.Loading) "Writing…" else "Generate Briefing",
                         icon = Icons.Rounded.AutoAwesome,
                         enabled = briefingState !is AsyncUiState.Loading,
-                        onClick = onGenerateBriefing
+                        onClick = onGenerateBriefing,
+                        testTag = "studio_generate_briefing_btn"
                     )
                     if (briefingState is AsyncUiState.Success) {
                         ZestPillButton(
@@ -651,153 +1054,20 @@ private fun CoachAndMemoSection(
                         )
                     }
                 }
-                if (briefingState is AsyncUiState.Success) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(briefingState.data, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f))
-                } else if (briefingState is AsyncUiState.Error) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(briefingState.message, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB4B4))
-                }
             }
         }
-
-        if (activeProject == null) {
+        if (briefingState is AsyncUiState.Success) {
             item {
-                ZestEmptyState(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = "Create a project to unlock AI Coach",
-                    description = "Your memo editor, diligence chat, and pitch coach use your active project context."
-                )
-            }
-            return@LazyColumn
-        }
-
-        // Investment Memo Editor
-        item {
-            ZestCard {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Investment Memo", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                    ZestOutlinedPillButton("Save", onClick = { onSaveMemo(activeProject.id, memoText) })
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = memoText,
-                    onValueChange = { memoText = it },
-                    placeholder = { Text("Problem, wedge, traction, moat, use of funds…") },
-                    minLines = 3,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        // Focused Floating AI Coach Launcher Card
-        item {
-            ZestCard(
-                onClick = onOpenAiCoach,
-                containerColor = ZestPrimarySoft,
-                borderColor = ZestPrimary.copy(alpha = 0.35f)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Floating Liquid AI Coach",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = ZestInk
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        val latest = advisorMessages
-                            .filter { it.projectId == activeProject.id }
-                            .maxByOrNull { it.createdAt?.toDate()?.time ?: 0L }
-                        Text(
-                            text = latest?.content?.take(72)?.let { if (latest.content.length > 72) "$it…" else it }
-                                ?: "Open the hovering focus chat with blurred background and voice pitch coaching.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ZestInk2
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    ZestPillButton(
-                        text = "Focus Chat",
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onOpenAiCoach,
-                        testTag = "studio_open_ai_coach_btn"
-                    )
+                ZestCard {
+                    Text("Script", style = MaterialTheme.typography.labelMedium, color = ZestPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Text(briefingState.data, style = MaterialTheme.typography.bodyMedium, color = ZestInk)
                 }
             }
-        }
-
-        // Multi-Turn Diligence Chat & Voice Pitch Coach
-        item {
-            ZestCard {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ZestFilterPill("Diligence Chat", mode == AdvisorMode.DILIGENCE, { mode = AdvisorMode.DILIGENCE })
-                    ZestFilterPill("Pitch Coach", mode == AdvisorMode.COACH, { mode = AdvisorMode.COACH })
-                }
-                Spacer(Modifier.height(10.dp))
-                val thread = advisorMessages
-                    .filter { it.projectId == activeProject.id && it.mode == mode.name }
-                    .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
-                thread.takeLast(8).forEach { msg ->
-                    val isUser = msg.role == AdvisorRole.USER.name
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isUser) ZestPrimarySoft else ZestSurface2,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(if (isUser) "You" else "PitchFlow AI", style = MaterialTheme.typography.labelSmall, color = ZestPrimary)
-                            Spacer(Modifier.height(2.dp))
-                            Text(msg.content, style = MaterialTheme.typography.bodySmall, color = ZestInk)
-                        }
-                    }
-                }
-                if (chatStreamingState is AsyncUiState.Streaming) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = ZestSurface2, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Text(chatStreamingState.text, style = MaterialTheme.typography.bodySmall, color = ZestInk, modifier = Modifier.padding(12.dp))
-                    }
-                } else if (chatStreamingState is AsyncUiState.Loading) {
-                    CircularProgressIndicator(color = ZestPrimary, modifier = Modifier.size(20.dp).padding(vertical = 4.dp))
-                } else if (chatStreamingState is AsyncUiState.Error) {
-                    Text(chatStreamingState.message, style = MaterialTheme.typography.bodySmall, color = ZestDanger)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = {
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            runCatching {
-                                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                }
-                                speechLauncher.launch(i)
-                            }.onFailure { onNotify("Speech recognizer unavailable.") }
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }) {
-                        Icon(Icons.Rounded.Mic, contentDescription = "Voice input", tint = ZestPrimary)
-                    }
-                    OutlinedTextField(
-                        value = prompt,
-                        onValueChange = { prompt = it },
-                        placeholder = { Text(if (mode == AdvisorMode.COACH) "Deliver your pitch…" else "Ask diligence question…") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        enabled = prompt.isNotBlank() && chatStreamingState !is AsyncUiState.Loading,
-                        onClick = {
-                            onSendAdvisorMessage(activeProject, mode, prompt)
-                            prompt = ""
-                        }
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send", tint = ZestPrimary)
-                    }
+        } else if (briefingState is AsyncUiState.Error) {
+            item {
+                ZestCard(containerColor = ZestSecondarySoft) {
+                    Text(briefingState.message, style = MaterialTheme.typography.bodySmall, color = ZestDanger)
                 }
             }
         }
@@ -863,8 +1133,8 @@ private fun CsvSection(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (activeProject == null) {
             item {
@@ -875,12 +1145,14 @@ private fun CsvSection(
         item {
             ZestCard {
                 Text("Export Project Data (CSV)", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                Text("Zero-permission Android file picker — keep spreadsheets portable.", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(4.dp))
+                Text("Zero-permission file picker — keep spreadsheets portable.", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ZestPillButton(
                         text = "Pipeline CSV",
                         icon = Icons.Rounded.Download,
+                        containerColor = ZestSuccess,
                         onClick = {
                             val stageMap = stages.associate { it.id to it.label }
                             pendingCsvContent = CsvHelper.exportProjectCsv(activeProject, investors, stageMap)
@@ -903,8 +1175,9 @@ private fun CsvSection(
         item {
             ZestCard {
                 Text("Import Investor Spreadsheet", style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                Spacer(Modifier.height(4.dp))
                 Text("Auto-maps Firm, Contact, Email, Sector, Check Size & detects duplicates.", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 ZestPillButton(
                     text = "Choose CSV File",
                     icon = Icons.Rounded.Upload,
@@ -912,12 +1185,13 @@ private fun CsvSection(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (previewRows.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("${previewRows.size} ready to import (duplicates excluded):", style = MaterialTheme.typography.labelMedium, color = ZestPrimary)
+                    Spacer(Modifier.height(14.dp))
+                    Text("${previewRows.size} ready to import:", style = MaterialTheme.typography.labelMedium, color = ZestPrimary)
+                    Spacer(Modifier.height(6.dp))
                     previewRows.take(5).forEach { inv ->
                         Text("• ${inv.firmName} (${inv.email.ifEmpty { "no email" }})", style = MaterialTheme.typography.bodySmall, color = ZestInk)
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                     ZestPillButton(
                         text = "Import ${previewRows.size} Investor(s)",
                         onClick = {
@@ -961,19 +1235,19 @@ private fun SettingsSection(
 
     val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onUpdateNotifications(granted)
-        if (!granted) onNotify("Notification permission denied — reminders remain visible on the Today strip.")
+        if (!granted) onNotify("Notification permission denied — reminders remain visible on Overview.")
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             ZestCard {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (key, label) ->
                         ZestFilterPill(
                             label = label,
@@ -988,7 +1262,7 @@ private fun SettingsSection(
         item {
             ZestCard {
                 Text("Outreach Safeguards", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Daily Send Cap", style = MaterialTheme.typography.bodyMedium, color = ZestInk)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -997,9 +1271,9 @@ private fun SettingsSection(
                         ZestFilterPill("+10", false, { onUpdateDailyLimit((preferences.dailySendLimit + 10).coerceAtMost(250)) })
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(optOutDraft, { optOutDraft = it }, label = { Text("Default Opt-out Line") }, singleLine = false, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(optOutDraft, { optOutDraft = it }, label = { Text("Default Opt-out Line") }, singleLine = false, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
                 ZestOutlinedPillButton("Save Opt-out Footer", onClick = { onUpdateOptOut(optOutDraft); onNotify("Opt-out footer saved") })
             }
         }
@@ -1007,13 +1281,13 @@ private fun SettingsSection(
         item {
             ZestCard {
                 Text("Do-Not-Contact Blocklist (${dncEntries.size})", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(dncEmail, { dncEmail = it }, placeholder = { Text("investor@fund.vc") }, singleLine = true, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f))
                     ZestPillButton("Block", enabled = "@" in dncEmail, onClick = { onAddDnc(dncEmail, "Manual blocklist"); dncEmail = "" })
                 }
                 dncEntries.forEach { entry ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(entry.email, style = MaterialTheme.typography.bodySmall, color = ZestInk)
                         IconButton(onClick = { onRemoveDnc(entry.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove DNC", tint = ZestDanger, modifier = Modifier.size(18.dp))
@@ -1025,8 +1299,8 @@ private fun SettingsSection(
 
         item {
             ZestCard {
-                Text("Follow-Up Reminders & Security", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                Spacer(Modifier.height(8.dp))
+                Text("Reminders & Security", style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Follow-up SLA (days)", style = MaterialTheme.typography.bodyMedium, color = ZestInk)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1035,15 +1309,15 @@ private fun SettingsSection(
                         ZestFilterPill("+1d", false, { onUpdateFollowUpDays((preferences.followUpReminderDays + 1).coerceAtMost(30)) })
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("Unresponsive Check Cadence", style = MaterialTheme.typography.labelMedium, color = ZestInk2)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(6, 12, 24).forEach { hrs ->
                         ZestFilterPill("${hrs}h", preferences.reminderCadenceHours == hrs, { onUpdateReminderCadence(hrs) })
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Follow-up notifications", style = MaterialTheme.typography.bodyMedium, color = ZestInk)
                     Switch(checked = preferences.notificationsEnabled, onCheckedChange = { enable ->
@@ -1068,8 +1342,8 @@ private fun SettingsSection(
                     Text("App Lock (Biometric / PIN)", style = MaterialTheme.typography.bodyMedium, color = ZestInk)
                     Switch(checked = preferences.appLockEnabled, onCheckedChange = onUpdateAppLock)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ZestOutlinedPillButton("Send Test Alert", icon = Icons.Rounded.NotificationsActive, onClick = onSendTestReminder, modifier = Modifier.weight(1f))
                     ZestOutlinedPillButton("Scan Now", onClick = onCheckUnresponsiveNow, modifier = Modifier.weight(1f))
                 }
@@ -1079,8 +1353,9 @@ private fun SettingsSection(
         item {
             ZestCard {
                 Text("Solo Founder Account", style = MaterialTheme.typography.titleMedium, color = ZestInk)
+                Spacer(Modifier.height(2.dp))
                 Text(userEmail, style = MaterialTheme.typography.bodySmall, color = ZestInk2)
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ZestOutlinedPillButton("Sign Out", icon = Icons.AutoMirrored.Rounded.Logout, onClick = onSignOut, modifier = Modifier.weight(1f))
                     ZestPillButton("Delete Data", containerColor = ZestDanger, onClick = { confirmDeleteAll = true }, modifier = Modifier.weight(1f))

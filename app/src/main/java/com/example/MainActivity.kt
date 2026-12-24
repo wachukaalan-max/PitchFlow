@@ -25,6 +25,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -539,8 +546,15 @@ private fun PitchFlowWorkspace(
 
             Scaffold(
             containerColor = ZestBackground,
-            contentWindowInsets = WindowInsets.navigationBars,
-            snackbarHost = { SnackbarHost(snackHost) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackHost,
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = if (useRail) 16.dp else 94.dp, start = 16.dp, end = 16.dp)
+                )
+            },
             topBar = {
                 Surface(
                     color = ZestBackground,
@@ -697,37 +711,17 @@ private fun PitchFlowWorkspace(
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(containerColor = ZestSurface, tonalElevation = 0.dp) {
-                        MainTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, selected),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ZestPrimary,
-                                    selectedTextColor = ZestPrimary,
-                                    indicatorColor = ZestPrimarySoft,
-                                    unselectedIconColor = ZestInk2,
-                                    unselectedTextColor = ZestInk2
-                                ),
-                                modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                            )
-                        }
-                    }
+                    FloatingPillNavBar(
+                        currentTab = currentTab,
+                        onSelectTab = { currentTab = it }
+                    )
                 }
             }
         ) { innerPadding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
             ) {
                 if (useRail) {
                     NavigationRail(
@@ -954,6 +948,87 @@ private fun PitchFlowWorkspace(
             },
             onDismiss = { showCreateProject = false }
         )
+    }
+}
+
+@Composable
+private fun FloatingPillNavBar(
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = ZestSurface.copy(alpha = 0.96f),
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, ZestLine),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("floating_pill_nav_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val selected = currentTab == tab
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) ZestPrimarySoft else Color.Transparent,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "nav_pill_bg"
+                    )
+                    val contentTint by animateColorAsState(
+                        targetValue = if (selected) ZestPrimary else ZestInk2,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "nav_pill_tint"
+                    )
+                    val pillRadius by animateDpAsState(
+                        targetValue = if (selected) 24.dp else 18.dp,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                        label = "nav_pill_radius"
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(pillRadius))
+                            .background(pillBg)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelectTab(tab) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("nav_${tab.name.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = tabIcon(tab, selected),
+                            contentDescription = tab.label,
+                            tint = contentTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = contentTint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

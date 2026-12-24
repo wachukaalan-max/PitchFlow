@@ -116,12 +116,12 @@ fun OverviewScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         // Hero Total Funds Raised Card (Deep Plum Zest Inverse)
         item {
-            ZestInverseCard(contentPadding = PaddingValues(20.dp)) {
+            ZestInverseCard(contentPadding = PaddingValues(24.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

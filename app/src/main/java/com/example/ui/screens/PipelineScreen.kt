@@ -420,7 +420,7 @@ fun PipelineScreen(
         if (boardView) {
             LazyRow(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 148.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(activeStages, key = { it.id }) { st ->
@@ -547,8 +547,8 @@ fun PipelineScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (selectMode && selectedIds.isNotEmpty()) 172.dp else 100.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = if (selectMode && selectedIds.isNotEmpty()) 216.dp else 148.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     if (filtered.isEmpty()) {
                         item {
@@ -581,7 +581,7 @@ fun PipelineScreen(
                                     else -> ZestLine
                                 },
                                 containerColor = if (isSelected) ZestPrimarySoft.copy(alpha = 0.5f) else ZestSurface,
-                                contentPadding = PaddingValues(14.dp)
+                                contentPadding = PaddingValues(18.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -656,14 +656,14 @@ fun PipelineScreen(
                 if (selectMode && selectedIds.isNotEmpty()) {
                     val chosen = investors.filter { it.id in selectedIds }
                     Surface(
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(26.dp),
                         color = ZestSurface,
                         tonalElevation = 6.dp,
-                        shadowElevation = 8.dp,
+                        shadowElevation = 10.dp,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 92.dp)
+                            .padding(start = 20.dp, end = 20.dp, bottom = 112.dp)
                             .testTag("pipeline_bulk_action_bar")
                     ) {
                         Column(
@@ -850,8 +850,8 @@ private fun InvestorDetailView(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 148.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

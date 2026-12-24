@@ -130,10 +130,10 @@ fun ZestCard(
     containerColor: Color = ZestSurface,
     borderColor: Color = ZestLine,
     onClick: (() -> Unit)? = null,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
+    contentPadding: PaddingValues = PaddingValues(22.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
         val motion = rememberTactileInteraction(interactionSource = interactionSource)
@@ -169,12 +169,12 @@ fun ZestCard(
 @Composable
 fun ZestInverseCard(
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(20.dp),
+    contentPadding: PaddingValues = PaddingValues(24.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         color = ZestInverse,
         contentColor = Color.White
     ) {
