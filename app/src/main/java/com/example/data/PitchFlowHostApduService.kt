@@ -34,6 +34,7 @@ class PitchFlowHostApduService : HostApduService() {
                 } else SW_FILE_NOT_FOUND
             }
             INS_READ_BINARY -> {
+                if (commandApdu.size < 5) return SW_WRONG_LENGTH
                 if (!applicationSelected || selectedFile == FILE_NONE) return SW_CONDITIONS_NOT_SATISFIED
                 val offset = (p1 shl 8) or p2
                 val data = if (selectedFile == FILE_CC) CC_FILE else ndefFile()
@@ -72,7 +73,7 @@ class PitchFlowHostApduService : HostApduService() {
         private val NDEF_APPLICATION_AID = byteArrayOf(0xD2.toByte(), 0x76, 0x00, 0x00, 0x85.toByte(), 0x01, 0x01)
         private val CC_FILE = byteArrayOf(
             0x00, 0x0F, 0x20, 0x00, 0x3B, 0x00, 0x34, 0x04, 0x06,
-            0xE1.toByte(), 0x04, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x00
+            0xE1.toByte(), 0x04, 0xFF.toByte(), 0xFF.toByte(), 0x00, 0xFF.toByte()
         )
         private val SW_OK = byteArrayOf(0x90.toByte(), 0x00)
         private val SW_WRONG_LENGTH = byteArrayOf(0x67, 0x00)
