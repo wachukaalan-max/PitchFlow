@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ZestPrimary
+import com.example.ui.theme.ZestThemeState
 
 /**
  * Shared animated liquid backdrop blur radius for Android 12+ (API 31+).
@@ -115,8 +116,8 @@ fun liquidGlassRimBrush(
 ): Brush {
     val highlight = MaterialTheme.colorScheme.onSurface
     val topAlpha = if (strong) 0.40f else 0.26f
-    val accentAlpha = if (strong) 0.45f else 0.24f
-    val bottomAlpha = if (strong) 0.18f else 0.10f
+    val accentAlpha = if (strong) 0.24f else 0.10f
+    val bottomAlpha = if (strong) 0.12f else 0.06f
     return Brush.linearGradient(
         colors = listOf(
             Color.White.copy(alpha = topAlpha),
@@ -131,13 +132,13 @@ fun liquidGlassRimBrush(
 fun liquidGlassFillBrush(
     tint: Color = MaterialTheme.colorScheme.surface,
     accent: Color = ZestPrimary,
-    alpha: Float = 0.72f
+    alpha: Float = 0.16f
 ): Brush {
     return Brush.verticalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.12f).compositeOverSafe(tint.copy(alpha = (alpha + 0.08f).coerceAtMost(0.95f))),
-            tint.copy(alpha = alpha),
-            accent.copy(alpha = 0.08f).compositeOverSafe(tint.copy(alpha = (alpha + 0.04f).coerceAtMost(0.94f)))
+            Color.White.copy(alpha = if (ZestThemeState.isDark) 0.10f else 0.22f).compositeOverSafe(tint.copy(alpha = alpha.coerceIn(0.06f, 0.30f))),
+            tint.copy(alpha = alpha.coerceIn(0.06f, 0.30f)),
+            accent.copy(alpha = if (ZestThemeState.isDark) 0.035f else 0.025f).compositeOverSafe(tint.copy(alpha = (alpha * 0.72f).coerceIn(0.04f, 0.22f)))
         )
     )
 }
@@ -164,7 +165,7 @@ fun Modifier.liquidGlassSurface(
     shape: Shape,
     tint: Color = MaterialTheme.colorScheme.surface,
     accent: Color = ZestPrimary,
-    alpha: Float = 0.72f,
+    alpha: Float = 0.16f,
     borderWidth: Dp = 1.dp,
     strongRim: Boolean = false,
     animateSheen: Boolean = true,
@@ -231,17 +232,17 @@ fun LiquidGlassPlatformBar(
 
     val platformGradient = Brush.verticalGradient(
         colors = listOf(
-            surface.copy(alpha = 0.80f).compositeOverSafe(bg.copy(alpha = 0.56f)),
-            surface.copy(alpha = 0.66f).compositeOverSafe(bg.copy(alpha = 0.44f))
+            surface.copy(alpha = 0.18f).compositeOverSafe(bg.copy(alpha = 0.10f)),
+            surface.copy(alpha = 0.12f).compositeOverSafe(bg.copy(alpha = 0.08f))
         )
     )
 
     val bottomRimBrush = Brush.horizontalGradient(
         colors = listOf(
-            accent.copy(alpha = 0.22f),
-            Color.White.copy(alpha = 0.36f),
-            accent.copy(alpha = 0.62f),
-            Color.White.copy(alpha = 0.38f),
+            accent.copy(alpha = 0.12f),
+            Color.White.copy(alpha = 0.24f),
+            accent.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.24f),
             accent.copy(alpha = 0.20f)
         )
     )
@@ -354,7 +355,7 @@ fun LiquidGlassIconButton(
                     tint = if (pressed) accent.copy(alpha = 0.24f).compositeOverSafe(MaterialTheme.colorScheme.surface)
                     else MaterialTheme.colorScheme.surface,
                     accent = accent,
-                    alpha = if (pressed) 0.78f else 0.58f,
+                    alpha = if (pressed) 0.22f else 0.13f,
                     borderWidth = if (pressed || hovered) 1.25.dp else 1.dp,
                     strongRim = pressed || hovered,
                     animateSheen = false,
@@ -416,7 +417,7 @@ fun LiquidGlassPillSurface(
                 shape = shape,
                 tint = baseTint,
                 accent = accent,
-                alpha = if (selected) 0.78f else 0.60f,
+                alpha = if (selected) 0.22f else 0.14f,
                 borderWidth = if (selected || pressed) 1.25.dp else 1.dp,
                 strongRim = selected || pressed || hovered,
                 animateSheen = selected,
@@ -478,7 +479,7 @@ fun LiquidGlassButton(
                 shape = shape,
                 tint = effectiveTint,
                 accent = if (enabled) containerColor else MaterialTheme.colorScheme.outline,
-                alpha = if (enabled) 0.84f else 0.55f,
+                alpha = if (enabled) 0.22f else 0.12f,
                 borderWidth = 1.dp,
                 strongRim = enabled && (pressed || hovered),
                 animateSheen = enabled,
@@ -534,7 +535,7 @@ fun LiquidGlassDialogSurface(
                 shape = shape,
                 tint = MaterialTheme.colorScheme.surface,
                 accent = MaterialTheme.colorScheme.primary,
-                alpha = 0.86f,
+                alpha = 0.24f,
                 borderWidth = 1.25.dp,
                 strongRim = true,
                 animateSheen = true,
