@@ -778,7 +778,7 @@ private fun FloatingGlassShareHookPopover(
     val density = LocalDensity.current
     val yOffsetPx = with(density) { 44.dp.roundToPx() }
     val xOffsetPx = with(density) { (-6).dp.roundToPx() }
-    val glassBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f)
+    val glassBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.18f)
     val glassBorder = Color.White.copy(alpha = 0.28f)
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
@@ -844,8 +844,8 @@ private fun FloatingGlassShareHookPopover(
                         shape = RoundedCornerShape(24.dp),
                         tint = MaterialTheme.colorScheme.surface,
                         accent = ZestPrimary,
-                        alpha = 0.78f,
-                        borderWidth = 1.25.dp,
+                        alpha = 0.20f,
+                        borderWidth = 1.dp,
                         strongRim = true,
                         animateSheen = true,
                         sheenAlpha = 0.14f,
