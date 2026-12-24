@@ -1,5 +1,7 @@
 package com.example.notifications
 
+import com.novyra.R
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
