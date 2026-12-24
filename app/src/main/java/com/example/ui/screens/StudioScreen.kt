@@ -166,6 +166,7 @@ fun StudioScreen(
     onSendTestReminder: () -> Unit,
     onCheckUnresponsiveNow: () -> Unit,
     onNotify: (String) -> Unit,
+    onOpenAiCoach: () -> Unit = {},
     onSignOut: () -> Unit,
     onDeleteAllData: () -> Unit
 ) {
@@ -210,7 +211,7 @@ fun StudioScreen(
             StudioSubTab.SCHEDULE -> ScheduleSection(activeProject, investors, meetings, onScheduleMeeting, onUpdateMeetingOutcome)
             StudioSubTab.COACH -> CoachAndMemoSection(
                 activeProject, advisorMessages, briefingState, chatStreamingState,
-                onGenerateBriefing, onSaveMemo, onSendAdvisorMessage, onNotify
+                onGenerateBriefing, onSaveMemo, onSendAdvisorMessage, onOpenAiCoach, onNotify
             )
             StudioSubTab.CSV -> CsvSection(activeProject, stages, investors, campaigns, recipients, onImportCsvInvestors, onNotify)
             StudioSubTab.SETTINGS -> SettingsSection(
@@ -573,6 +574,7 @@ private fun CoachAndMemoSection(
     onGenerateBriefing: () -> Unit,
     onSaveMemo: (String, String) -> Unit,
     onSendAdvisorMessage: (Project, AdvisorMode, String) -> Unit,
+    onOpenAiCoach: () -> Unit,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -686,6 +688,46 @@ private fun CoachAndMemoSection(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+
+        // Focused Floating AI Coach Launcher Card
+        item {
+            ZestCard(
+                onClick = onOpenAiCoach,
+                containerColor = ZestPrimarySoft,
+                borderColor = ZestPrimary.copy(alpha = 0.35f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Floating Liquid AI Coach",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ZestInk
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val latest = advisorMessages
+                            .filter { it.projectId == activeProject.id }
+                            .maxByOrNull { it.createdAt?.toDate()?.time ?: 0L }
+                        Text(
+                            text = latest?.content?.take(72)?.let { if (latest.content.length > 72) "$it…" else it }
+                                ?: "Open the hovering focus chat with blurred background and voice pitch coaching.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk2
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    ZestPillButton(
+                        text = "Focus Chat",
+                        icon = Icons.Rounded.AutoAwesome,
+                        onClick = onOpenAiCoach,
+                        testTag = "studio_open_ai_coach_btn"
+                    )
+                }
             }
         }
 

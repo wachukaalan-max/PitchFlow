@@ -97,8 +97,12 @@ import com.example.ui.components.ZestPillButton
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.FloatingAiCoachOverlay
+import com.example.ui.components.rememberCoachBackdropBlur
 import com.example.data.CardAssetHelper
 import com.example.data.DemoPitchFlowDataSource
 import com.example.data.FounderPreferences
@@ -299,6 +303,7 @@ private fun PitchFlowWorkspace(
     var unlocked by remember { mutableStateOf(true) }
     var lockCheckedOnLaunch by remember { mutableStateOf(false) }
     var triggerPromptSignal by remember { mutableStateOf(0) }
+    var showAiCoach by remember { mutableStateOf(false) }
 
     val effectiveProfile = remember(profile, currentUserId, userEmail, userDisplayName) {
         profile ?: FounderProfile(
@@ -512,10 +517,27 @@ private fun PitchFlowWorkspace(
         else workspace.tasks.filter { it.projectId == scopedProjectId }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().background(ZestBackground)) {
-        val useRail = maxWidth >= 600.dp
+    val backdropBlur = rememberCoachBackdropBlur(isOpen = showAiCoach)
 
-        Scaffold(
+    Box(modifier = Modifier.fillMaxSize().background(ZestBackground)) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ZestBackground)
+                .then(
+                    if (backdropBlur > 0.dp) {
+                        Modifier.blur(
+                            radius = backdropBlur,
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            val useRail = maxWidth >= 600.dp
+
+            Scaffold(
             containerColor = ZestBackground,
             contentWindowInsets = WindowInsets.navigationBars,
             snackbarHost = { SnackbarHost(snackHost) },
@@ -868,6 +890,7 @@ private fun PitchFlowWorkspace(
                             onSendTestReminder = { vm.sendTestReminderNotification() },
                             onCheckUnresponsiveNow = { vm.checkUnresponsiveNow() },
                             onNotify = { vm.notify(it) },
+                            onOpenAiCoach = { showAiCoach = true },
                             onSignOut = {
                                 if (isDemoMode) onExitDemoMode()
                                 else signOutUser(credentialManager, scope)
@@ -884,6 +907,20 @@ private fun PitchFlowWorkspace(
                 }
             }
         }
+        }
+
+        FloatingAiCoachOverlay(
+            isOpen = showAiCoach,
+            onOpenChange = { showAiCoach = it },
+            activeProject = activeProject,
+            advisorMessages = workspace.advisorMessages,
+            chatStreamingState = chatStreamingState,
+            briefingState = briefingState,
+            onSendAdvisorMessage = { p, m, msg -> vm.sendAdvisorMessage(p, m, msg) },
+            onGenerateBriefing = { vm.generateBriefing() },
+            onCreateProject = { showCreateProject = true },
+            onNotify = { vm.notify(it) }
+        )
     }
 
     if (showProjectSwitcher) {
