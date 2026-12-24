@@ -8,8 +8,18 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.pitchFlowDataStore by preferencesDataStore(name = "pitchflow_prefs")
+
+data class SavedAccountSummary(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val avatarThumbB64: String = "",
+    val lastActiveMs: Long = System.currentTimeMillis()
+)
 
 data class FounderPreferences(
     val dailySendLimit: Int = 50,
@@ -20,6 +30,8 @@ data class FounderPreferences(
     val quietHoursEnabled: Boolean = true,
     val reminderCadenceHours: Int = 12,
     val appLockEnabled: Boolean = false,
+    val nfcAlwaysReady: Boolean = false,
+    val devicePermissionsPromptedV212: Boolean = false,
     val quietHoursLabel: String = "21:00 – 08:00",
     val themeMode: String = "SYSTEM", // SYSTEM | LIGHT | DARK
     val cardCustomAccentHex: String = "", // empty = design default
@@ -28,7 +40,8 @@ data class FounderPreferences(
     val companyLogoPath: String = "",
     val gmailAccessToken: String = "",
     val gmailConnectedEmail: String = "",
-    val autopilotEnabled: Boolean = true
+    val autopilotEnabled: Boolean = true,
+    val savedAccounts: List<SavedAccountSummary> = emptyList()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -41,6 +54,8 @@ class PreferencesManager(private val context: Context) {
         val QUIET_HOURS_ENABLED = booleanPreferencesKey("quiet_hours_enabled")
         val REMINDER_CADENCE_HOURS = intPreferencesKey("reminder_cadence_hours")
         val APP_LOCK = booleanPreferencesKey("app_lock_enabled")
+        val NFC_ALWAYS_READY = booleanPreferencesKey("nfc_always_ready")
+        val DEVICE_PERMISSIONS_PROMPTED_V212 = booleanPreferencesKey("device_permissions_prompted_v212")
         val QUIET_HOURS = stringPreferencesKey("quiet_hours_label")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CARD_ACCENT_HEX = stringPreferencesKey("card_custom_accent_hex")
@@ -50,6 +65,7 @@ class PreferencesManager(private val context: Context) {
         val GMAIL_ACCESS_TOKEN = stringPreferencesKey("gmail_access_token")
         val GMAIL_CONNECTED_EMAIL = stringPreferencesKey("gmail_connected_email")
         val AUTOPILOT_ENABLED = booleanPreferencesKey("autopilot_enabled")
+        val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
     }
 
     val preferences: Flow<FounderPreferences> = context.pitchFlowDataStore.data.map { prefs ->
@@ -63,6 +79,8 @@ class PreferencesManager(private val context: Context) {
             quietHoursEnabled = prefs[Keys.QUIET_HOURS_ENABLED] ?: true,
             reminderCadenceHours = prefs[Keys.REMINDER_CADENCE_HOURS] ?: 12,
             appLockEnabled = prefs[Keys.APP_LOCK] ?: false,
+            nfcAlwaysReady = prefs[Keys.NFC_ALWAYS_READY] ?: false,
+            devicePermissionsPromptedV212 = prefs[Keys.DEVICE_PERMISSIONS_PROMPTED_V212] ?: false,
             quietHoursLabel = prefs[Keys.QUIET_HOURS] ?: "21:00 – 08:00",
             themeMode = prefs[Keys.THEME_MODE] ?: "SYSTEM",
             cardCustomAccentHex = prefs[Keys.CARD_ACCENT_HEX] ?: "",
@@ -71,8 +89,73 @@ class PreferencesManager(private val context: Context) {
             companyLogoPath = prefs[Keys.COMPANY_LOGO_PATH] ?: "",
             gmailAccessToken = prefs[Keys.GMAIL_ACCESS_TOKEN] ?: "",
             gmailConnectedEmail = prefs[Keys.GMAIL_CONNECTED_EMAIL] ?: "",
-            autopilotEnabled = prefs[Keys.AUTOPILOT_ENABLED] ?: true
+            autopilotEnabled = prefs[Keys.AUTOPILOT_ENABLED] ?: true,
+            savedAccounts = decodeSavedAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty())
         )
+    }
+
+    private fun decodeSavedAccounts(raw: String): List<SavedAccountSummary> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val uid = obj.optString("uid").trim()
+                val email = obj.optString("email").trim()
+                if (uid.isEmpty() || email.isEmpty()) null
+                else SavedAccountSummary(
+                    uid = uid,
+                    displayName = obj.optString("displayName").trim(),
+                    email = email,
+                    avatarThumbB64 = obj.optString("avatarThumbB64"),
+                    lastActiveMs = obj.optLong("lastActiveMs", 0L)
+                )
+            }.sortedByDescending { it.lastActiveMs }.take(MAX_SAVED_ACCOUNTS)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeSavedAccounts(list: List<SavedAccountSummary>): String {
+        val arr = JSONArray()
+        list.take(MAX_SAVED_ACCOUNTS).forEach { acct ->
+            arr.put(
+                JSONObject().apply {
+                    put("uid", acct.uid)
+                    put("displayName", acct.displayName)
+                    put("email", acct.email)
+                    put("avatarThumbB64", acct.avatarThumbB64.take(65_000))
+                    put("lastActiveMs", acct.lastActiveMs)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    suspend fun upsertSavedAccount(account: SavedAccountSummary) {
+        if (account.uid.isBlank() || account.email.isBlank()) return
+        context.pitchFlowDataStore.edit { prefs ->
+            val current = decodeSavedAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty()).toMutableList()
+            val existingIdx = current.indexOfFirst { it.uid == account.uid || it.email.equals(account.email, ignoreCase = true) }
+            val merged = if (existingIdx >= 0) {
+                val prev = current.removeAt(existingIdx)
+                account.copy(
+                    displayName = account.displayName.ifBlank { prev.displayName },
+                    avatarThumbB64 = account.avatarThumbB64.ifBlank { prev.avatarThumbB64 },
+                    lastActiveMs = System.currentTimeMillis()
+                )
+            } else {
+                account.copy(lastActiveMs = System.currentTimeMillis())
+            }
+            current.add(0, merged)
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeSavedAccounts(current.take(MAX_SAVED_ACCOUNTS))
+        }
+    }
+
+    suspend fun removeSavedAccount(uid: String) {
+        context.pitchFlowDataStore.edit { prefs ->
+            val filtered = decodeSavedAccounts(prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty())
+                .filterNot { it.uid == uid }
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = encodeSavedAccounts(filtered)
+        }
     }
 
     suspend fun updateDailySendLimit(limit: Int) {
@@ -105,6 +188,14 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun updateAppLockEnabled(enabled: Boolean) {
         context.pitchFlowDataStore.edit { it[Keys.APP_LOCK] = enabled }
+    }
+
+    suspend fun updateNfcAlwaysReady(enabled: Boolean) {
+        context.pitchFlowDataStore.edit { it[Keys.NFC_ALWAYS_READY] = enabled }
+    }
+
+    suspend fun markDevicePermissionsPrompted() {
+        context.pitchFlowDataStore.edit { it[Keys.DEVICE_PERMISSIONS_PROMPTED_V212] = true }
     }
 
     suspend fun updateThemeMode(mode: String) {
@@ -147,5 +238,9 @@ class PreferencesManager(private val context: Context) {
 
     suspend fun updateAutopilotEnabled(enabled: Boolean) {
         context.pitchFlowDataStore.edit { it[Keys.AUTOPILOT_ENABLED] = enabled }
+    }
+
+    companion object {
+        const val MAX_SAVED_ACCOUNTS = 2
     }
 }

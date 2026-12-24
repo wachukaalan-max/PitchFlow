@@ -405,25 +405,20 @@ object CardExportHelper {
             canvas.drawText(truncateToWidth(eventTag.trim(), etPaint, 480f), w - 128f, topY + 46f, etPaint)
         }
 
-        // Optional founder avatar beside name
-        val avatarShift = if (avatarBitmap != null) 216f else 0f
+        // Optional borderless large very-rounded-square (squircle) founder avatar beside name
+        val avatarSize = 264f
+        val avatarShift = if (avatarBitmap != null) avatarSize + 52f else 0f
         val nameY = h * 0.48f
         if (avatarBitmap != null) {
-            val cx = leftX + 86f
-            val cy = nameY - 4f
-            val r = 86f
-            val avatarDst = RectF(cx - r, cy - r, cx + r, cy + r)
-            val circleClip = Path().apply { addCircle(cx, cy, r, Path.Direction.CW) }
+            val left = leftX
+            val top = nameY - avatarSize * 0.56f
+            val avatarDst = RectF(left, top, left + avatarSize, top + avatarSize)
+            val cornerR = avatarSize * 0.30f
+            val squircleClip = Path().apply { addRoundRect(avatarDst, cornerR, cornerR, Path.Direction.CW) }
             canvas.save()
-            canvas.clipPath(circleClip)
+            canvas.clipPath(squircleClip)
             canvas.drawBitmap(avatarBitmap, null, avatarDst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             canvas.restore()
-            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = design.accentColor.toArgb()
-                strokeWidth = 6f
-            }
-            canvas.drawCircle(cx, cy, r, ringPaint)
         }
 
         // Founder name & role
@@ -449,7 +444,7 @@ object CardExportHelper {
                 typeface = regularTypeface
                 textSize = 38f
             }
-            canvas.drawText(truncateToWidth(profile.tagline.trim(), tagPaint, w - 680f), leftX, nameY + 150f, tagPaint)
+            canvas.drawText(truncateToWidth(profile.tagline.trim(), tagPaint, w - 680f - avatarShift), leftX + avatarShift, nameY + 148f, tagPaint)
         }
 
         // Bottom contact rows

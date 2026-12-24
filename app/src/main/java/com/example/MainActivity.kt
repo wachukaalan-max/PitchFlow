@@ -115,16 +115,33 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.border
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.example.core.findActivity
+import com.example.ui.components.DevicePermissionsSetupSheet
 import com.example.ui.components.FloatingAiCoachOverlay
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassPillSurface
+import com.example.ui.components.LiquidGlassPlatformBar
 import com.example.ui.components.ZestToastHost
-import com.example.ui.components.rememberCoachBackdropBlur
+import com.example.ui.components.liquidGlassRimBrush
+import com.example.ui.components.liquidGlassSurface
+import com.example.ui.components.rememberLiquidBackdropBlur
 import com.example.data.CardAssetHelper
 import com.example.data.FounderPreferences
 import com.example.data.FounderProfile
+import com.example.data.NfcAvailability
+import com.example.data.NfcCardHelper
 import com.example.data.Project
+import com.example.data.SavedAccountSummary
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CreateProjectSheet
 import com.example.ui.screens.EditProjectSheet
+import com.example.ui.screens.LiquidProjectSwitcherPopover
 import com.example.ui.screens.MatchScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.OutreachScreen
@@ -132,7 +149,6 @@ import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.PerksScreen
 import com.example.ui.screens.PipelineScreen
 import com.example.ui.screens.ProfileScreen
-import com.example.ui.screens.ProjectSwitcherSheet
 import com.example.ui.screens.StudioScreen
 import com.example.ui.theme.PitchFlowTheme
 import com.example.ui.theme.resolveDarkTheme
@@ -316,6 +332,11 @@ private fun PitchFlowWorkspace(
     var lockCheckedOnLaunch by remember { mutableStateOf(false) }
     var triggerPromptSignal by remember { mutableStateOf(0) }
     var showAiCoach by remember { mutableStateOf(false) }
+    var showDeviceSetupSheet by remember { mutableStateOf(false) }
+    var checkedDeviceSetupOnLaunch by remember { mutableStateOf(false) }
+    var projectPillBottomPx by remember { mutableIntStateOf(0) }
+    var projectPillCenterXPx by remember { mutableIntStateOf(0) }
+    val activity = remember(context) { context.findActivity() }
 
     val effectiveProfile = remember(profile, currentUserId, userEmail, userDisplayName) {
         profile ?: FounderProfile(
@@ -363,14 +384,65 @@ private fun PitchFlowWorkspace(
         }
     }
 
-    fun launchBiometricPrompt() {
+    // Save active Google founder account metadata (capped at 2 accounts in PreferencesManager)
+    LaunchedEffect(profileLoaded, currentUserId, effectiveProfile.fullName, userEmail, effectiveProfile.founderAvatarThumbB64) {
+        if (profileLoaded && currentUserId.isNotBlank() && userEmail.isNotBlank()) {
+            vm.saveAccountSummary(
+                SavedAccountSummary(
+                    uid = currentUserId,
+                    displayName = effectiveProfile.fullName.ifBlank { userDisplayName.ifBlank { userEmail.substringBefore("@") } },
+                    email = userEmail,
+                    avatarThumbB64 = effectiveProfile.founderAvatarThumbB64
+                )
+            )
+        }
+    }
+
+    // Proactively guide user through Always-Ready NFC & Biometrics once after onboarding on v2.1.2
+    val onboardingDone = !replayingOnboarding && profile != null && profile!!.onboardingCompleted && profile!!.termsAccepted
+    LaunchedEffect(onboardingDone, unlocked, preferences.devicePermissionsPromptedV212) {
+        if (onboardingDone && unlocked && !checkedDeviceSetupOnLaunch) {
+            checkedDeviceSetupOnLaunch = true
+            if (!preferences.devicePermissionsPromptedV212) {
+                showDeviceSetupSheet = true
+            }
+        }
+    }
+
+    // Foreground Always-Ready NFC reader mode when enabled and ProfileScreen isn't managing NFC write mode
+    val nfcAvailability = remember(context) { NfcCardHelper.checkAvailability(context) }
+    DisposableEffect(preferences.nfcAlwaysReady, nfcAvailability, showProfileScreen, unlocked, activity) {
+        if (preferences.nfcAlwaysReady &&
+            nfcAvailability == NfcAvailability.AVAILABLE_ENABLED &&
+            !showProfileScreen &&
+            unlocked &&
+            activity != null
+        ) {
+            NfcCardHelper.enableReaderMode(activity) { tag ->
+                val parsed = NfcCardHelper.parseContactFromTag(tag)
+                activity.runOnUiThread {
+                    if (parsed != null) {
+                        vm.addScannedContactToPipeline(parsed)
+                    } else {
+                        vm.notify("NFC tag detected — open your Founder Card to write or format tags.")
+                    }
+                }
+            }
+            onDispose { NfcCardHelper.disableReaderMode(activity) }
+        } else {
+            onDispose {}
+        }
+    }
+
+    fun launchBiometricPrompt(onAuthenticated: () -> Unit = { unlocked = true }) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val builder = BiometricPrompt.Builder(context)
-                .setTitle("Unlock PitchFlow")
-                .setSubtitle("Verify your identity to open your workspace")
+                .setTitle("Verify with Biometrics")
+                .setSubtitle("Use Face, Fingerprint, or screen lock for PitchFlow")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 builder.setAllowedAuthenticators(
-                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                         android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
                 )
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -385,12 +457,17 @@ private fun PitchFlowWorkspace(
                 context.mainExecutor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                        unlocked = true
+                        onAuthenticated()
+                    }
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        if (unlocked && errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED) {
+                            vm.notify(errString?.toString() ?: "Biometric check cancelled")
+                        }
                     }
                 }
             )
         } else {
-            unlocked = true
+            onAuthenticated()
         }
     }
 
@@ -458,7 +535,6 @@ private fun PitchFlowWorkspace(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .padding(inner)
             ) {
                 ProfileScreen(
@@ -497,9 +573,47 @@ private fun PitchFlowWorkspace(
                     },
                     onUpdateCompanyLogoAsset = { localPath, thumbB64 ->
                         vm.updateCompanyLogoAsset(localPath, thumbB64, effectiveProfile)
+                    },
+                    savedAccounts = preferences.savedAccounts,
+                    currentUserId = currentUserId,
+                    userEmail = userEmail,
+                    nfcAlwaysReady = preferences.nfcAlwaysReady,
+                    onToggleNfcAlwaysReady = { enabled ->
+                        vm.updateNfcAlwaysReady(enabled)
+                        if (enabled) vm.notify("Always-Ready NFC enabled")
+                    },
+                    onOpenDeviceSetup = { showDeviceSetupSheet = true },
+                    onSwitchAccount = {
+                        showProfileScreen = false
+                        signOutUser(credentialManager, scope)
+                    },
+                    onRemoveSavedAccount = { uid ->
+                        vm.removeSavedAccount(uid)
+                        vm.notify("Removed saved account")
                     }
                 )
             }
+        }
+        if (showDeviceSetupSheet) {
+            DevicePermissionsSetupSheet(
+                nfcAlwaysReady = preferences.nfcAlwaysReady,
+                appLockEnabled = preferences.appLockEnabled,
+                onToggleNfcAlwaysReady = { enabled ->
+                    vm.updateNfcAlwaysReady(enabled)
+                    if (enabled) vm.saveFounderProfile(effectiveProfile.copy(nfcChipEnabled = true))
+                },
+                onRequestBiometricVerification = {
+                    launchBiometricPrompt {
+                        vm.updateAppLockEnabled(true)
+                        vm.notify("Face / Fingerprint verified — biometric unlock active")
+                    }
+                },
+                onToggleAppLock = { vm.updateAppLockEnabled(it) },
+                onDismiss = {
+                    showDeviceSetupSheet = false
+                    vm.markDevicePermissionsPrompted()
+                }
+            )
         }
         return
     }
@@ -530,7 +644,7 @@ private fun PitchFlowWorkspace(
         else workspace.tasks.filter { it.projectId == scopedProjectId }
     }
 
-    val backdropBlur = rememberCoachBackdropBlur(isOpen = showAiCoach)
+    val backdropBlur = rememberLiquidBackdropBlur(isOpen = showAiCoach || showProjectSwitcher)
 
     Box(modifier = Modifier.fillMaxSize().background(ZestBackground)) {
         BoxWithConstraints(
@@ -562,156 +676,171 @@ private fun PitchFlowWorkspace(
                 )
             },
             topBar = {
-                Surface(
-                    color = ZestBackground,
-                    modifier = Modifier.fillMaxWidth().statusBarsPadding()
+                LiquidGlassPlatformBar(
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
-                        val firstName = remember(effectiveProfile.fullName, userDisplayName, userEmail) {
-                            effectiveProfile.fullName.ifBlank { userDisplayName }
-                                .trim()
-                                .substringBefore(" ")
-                                .ifBlank { userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() } }
+                    val firstName = remember(effectiveProfile.fullName, userDisplayName, userEmail) {
+                        effectiveProfile.fullName.ifBlank { userDisplayName }
+                            .trim()
+                            .substringBefore(" ")
+                            .ifBlank { userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() } }
+                    }
+                    val (greetingText, greetingIcon) = remember {
+                        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                        when (hour) {
+                            in 5..11 -> "Good morning" to Icons.Rounded.WbSunny
+                            in 12..16 -> "Good afternoon" to Icons.Rounded.WbSunny
+                            in 17..20 -> "Good evening" to Icons.Rounded.WbTwilight
+                            else -> "Good night" to Icons.Rounded.NightsStay
                         }
-                        val (greetingText, greetingIcon) = remember {
-                            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                            when (hour) {
-                                in 5..11 -> "Good morning" to Icons.Rounded.WbSunny
-                                in 12..16 -> "Good afternoon" to Icons.Rounded.WbSunny
-                                in 17..20 -> "Good evening" to Icons.Rounded.WbTwilight
-                                else -> "Good night" to Icons.Rounded.NightsStay
-                            }
-                        }
+                    }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Left: Time-based greeting + liquid glass project switcher pill
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            // Left: Time-based greeting + compact project switcher pill
-                            Column(
-                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = greetingIcon,
+                                    contentDescription = null,
+                                    tint = ZestSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "$greetingText, $firstName",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ZestInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("topbar_greeting")
+                                )
+                            }
+                            LiquidGlassPillSurface(
+                                onClick = { showProjectSwitcher = !showProjectSwitcher },
+                                selected = showProjectSwitcher,
+                                accent = ZestPrimary,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                testTag = "project_switcher_pill",
+                                modifier = Modifier.onGloballyPositioned { coords ->
+                                    val pos = coords.positionInRoot()
+                                    projectPillBottomPx = (pos.y + coords.size.height).toInt()
+                                    projectPillCenterXPx = (pos.x + coords.size.width / 2f).toInt()
+                                }
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = greetingIcon,
-                                        contentDescription = null,
-                                        tint = ZestSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "$greetingText, $firstName",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = ZestInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("topbar_greeting")
-                                    )
-                                }
-                                Surface(
-                                    onClick = { showProjectSwitcher = true },
-                                    shape = RoundedCornerShape(50),
-                                    color = ZestSurface,
-                                    border = BorderStroke(1.dp, ZestLine),
-                                    modifier = Modifier.testTag("project_switcher_pill")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(ZestPrimary)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = when {
-                                                workspace.projects.isEmpty() -> "No Projects"
-                                                selectedProjectId == null -> "All Projects"
-                                                else -> activeProject?.name ?: "Select Project"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = ZestInk2,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.width(2.dp))
-                                        Icon(Icons.Rounded.ExpandMore, contentDescription = "Switch project", tint = ZestInk2, modifier = Modifier.size(14.dp))
-                                    }
-                                }
-                            }
-
-                            // Right: New project + Real User Image Profile Icon
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { showCreateProject = true },
-                                    modifier = Modifier.testTag("topbar_new_project_btn")
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "New project", tint = ZestPrimary)
-                                }
-                                val initials = remember(effectiveProfile.fullName, userEmail) {
-                                    val src = effectiveProfile.fullName.ifBlank { userEmail.substringBefore("@") }
-                                    src.trim().split(Regex("\\s+"))
-                                        .filter { it.isNotEmpty() }
-                                        .take(2)
-                                        .map { it.first().uppercaseChar() }
-                                        .joinToString("")
-                                        .ifEmpty { "F" }
-                                }
-                                val topAvatarBitmap = remember(preferences.founderAvatarPath, effectiveProfile.founderAvatarThumbB64) {
-                                    CardAssetHelper.loadBestBitmap(
-                                        localPath = preferences.founderAvatarPath,
-                                        cloudThumbB64 = effectiveProfile.founderAvatarThumbB64
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showProfileScreen = true },
-                                    modifier = Modifier.testTag("topbar_profile_avatar_btn")
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(38.dp)
+                                            .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(ZestInverse)
-                                            .padding(2.dp)
-                                            .clip(CircleShape)
-                                            .background(ZestPrimarySoft),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        when {
-                                            topAvatarBitmap != null -> Image(
-                                                bitmap = topAvatarBitmap.asImageBitmap(),
-                                                contentDescription = "Open founder profile",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            userPhotoUrl.isNotBlank() -> AsyncImage(
-                                                model = userPhotoUrl,
-                                                contentDescription = "Open founder profile",
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                            else -> Text(
-                                                text = initials,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ZestPrimary
-                                            )
-                                        }
+                                            .background(ZestPrimary)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = when {
+                                            workspace.projects.isEmpty() -> "No Projects"
+                                            selectedProjectId == null -> "All Projects"
+                                            else -> activeProject?.name ?: "Select Project"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ZestInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.ExpandMore,
+                                        contentDescription = "Switch project",
+                                        tint = ZestInk2,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Right: Glass New Project button + Glass-rimmed User Avatar
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            LiquidGlassIconButton(
+                                onClick = { showCreateProject = true },
+                                icon = Icons.Rounded.Add,
+                                contentDescription = "New project",
+                                tint = ZestPrimary,
+                                accent = ZestPrimary,
+                                visualSize = 38.dp,
+                                iconSize = 20.dp,
+                                testTag = "topbar_new_project_btn"
+                            )
+                            val initials = remember(effectiveProfile.fullName, userEmail) {
+                                val src = effectiveProfile.fullName.ifBlank { userEmail.substringBefore("@") }
+                                src.trim().split(Regex("\\s+"))
+                                    .filter { it.isNotEmpty() }
+                                    .take(2)
+                                    .map { it.first().uppercaseChar() }
+                                    .joinToString("")
+                                    .ifEmpty { "F" }
+                            }
+                            val topAvatarBitmap = remember(preferences.founderAvatarPath, effectiveProfile.founderAvatarThumbB64) {
+                                CardAssetHelper.loadBestBitmap(
+                                    localPath = preferences.founderAvatarPath,
+                                    cloudThumbB64 = effectiveProfile.founderAvatarThumbB64
+                                )
+                            }
+                            val avatarRim = liquidGlassRimBrush(accent = ZestPrimary, strong = true)
+                            IconButton(
+                                onClick = { showProfileScreen = true },
+                                modifier = Modifier.testTag("topbar_profile_avatar_btn")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, avatarRim, CircleShape)
+                                        .padding(2.dp)
+                                        .clip(CircleShape)
+                                        .background(ZestPrimarySoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        topAvatarBitmap != null -> Image(
+                                            bitmap = topAvatarBitmap.asImageBitmap(),
+                                            contentDescription = "Open founder profile",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        userPhotoUrl.isNotBlank() -> AsyncImage(
+                                            model = userPhotoUrl,
+                                            contentDescription = "Open founder profile",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        else -> Text(
+                                            text = initials,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ZestPrimary
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
 
                         if (errorMessage != null) {
                             Surface(
@@ -728,7 +857,6 @@ private fun PitchFlowWorkspace(
                                 )
                             }
                         }
-                    }
                 }
             },
             bottomBar = {
@@ -883,11 +1011,14 @@ private fun PitchFlowWorkspace(
                             gmailSyncing = gmailSyncing,
                             gmailDraftReplyState = gmailDraftReplyState,
                             preferences = preferences,
+                            userEmail = userEmail,
+                            founderName = effectiveProfile.fullName.ifBlank { userDisplayName.ifBlank { "Founder" } },
                             draftTemplateState = draftTemplateState,
                             preselectedInvestorIds = queuedEmailIds,
                             onConsumePreselected = { queuedEmailIds = emptySet() },
                             onGenerateTemplate = { p, tone -> vm.generateEmailTemplate(p, tone) },
                             onClearDraftState = { vm.clearDraftTemplateState() },
+                            onConnectGmailAuthorized = { token, email -> vm.connectGmailWithAuthorizedToken(token, email) },
                             onConnectGmailToken = { token -> vm.connectGmailWithToken(token) },
                             onSyncGmail = { vm.syncGmailInbox() },
                             onDisconnectGmail = { vm.disconnectGmail() },
@@ -984,19 +1115,20 @@ private fun PitchFlowWorkspace(
                 vm.sendGmailEmail(draft.toEmail, draft.subject, draft.body)
             }
         )
-    }
-
-    if (showProjectSwitcher) {
-        ProjectSwitcherSheet(
-            summaries = analytics.projectSummaries,
-            selectedProjectId = selectedProjectId,
-            onSelect = { vm.selectProject(it) },
-            onCreateProject = { showCreateProject = true },
-            onEditProject = { projectToEdit = it },
-            onToggleArchiveProject = { proj, arch -> vm.setProjectArchived(proj, arch) },
-            onDeleteProject = { proj -> vm.deleteProjectCascade(proj) },
-            onDismiss = { showProjectSwitcher = false }
-        )
+        if (showProjectSwitcher) {
+            LiquidProjectSwitcherPopover(
+                anchorBottomPx = projectPillBottomPx,
+                anchorCenterXPx = projectPillCenterXPx,
+                summaries = analytics.projectSummaries,
+                selectedProjectId = selectedProjectId,
+                onSelect = { vm.selectProject(it) },
+                onCreateProject = { showCreateProject = true },
+                onEditProject = { projectToEdit = it },
+                onToggleArchiveProject = { proj, arch -> vm.setProjectArchived(proj, arch) },
+                onDeleteProject = { proj -> vm.deleteProjectCascade(proj) },
+                onDismiss = { showProjectSwitcher = false }
+            )
+        }
     }
 
     projectToEdit?.let { proj ->
@@ -1026,6 +1158,28 @@ private fun PitchFlowWorkspace(
             onDismiss = { showCreateProject = false }
         )
     }
+
+    if (showDeviceSetupSheet) {
+        DevicePermissionsSetupSheet(
+            nfcAlwaysReady = preferences.nfcAlwaysReady,
+            appLockEnabled = preferences.appLockEnabled,
+            onToggleNfcAlwaysReady = { enabled ->
+                vm.updateNfcAlwaysReady(enabled)
+                if (enabled) vm.saveFounderProfile(effectiveProfile.copy(nfcChipEnabled = true))
+            },
+            onRequestBiometricVerification = {
+                launchBiometricPrompt {
+                    vm.updateAppLockEnabled(true)
+                    vm.notify("Face / Fingerprint verified — biometric unlock active")
+                }
+            },
+            onToggleAppLock = { vm.updateAppLockEnabled(it) },
+            onDismiss = {
+                showDeviceSetupSheet = false
+                vm.markDevicePermissionsPrompted()
+            }
+        )
+    }
 }
 
 @Composable
@@ -1040,22 +1194,25 @@ private fun FloatingPillNavBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = ZestSurface.copy(alpha = 0.96f),
-            shadowElevation = 14.dp,
-            border = BorderStroke(1.dp, ZestLine),
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("floating_pill_nav_bar")
+                .liquidGlassSurface(
+                    shape = RoundedCornerShape(32.dp),
+                    tint = ZestSurface,
+                    accent = ZestPrimary,
+                    alpha = 0.72f,
+                    borderWidth = 1.25.dp,
+                    strongRim = true,
+                    animateSheen = true,
+                    sheenAlpha = 0.12f,
+                    elevation = 18.dp
+                )
+                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .testTag("floating_pill_nav_bar"),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 MainTab.entries.forEach { tab ->
                     val selected = currentTab == tab
                     val pillBg by animateColorAsState(
@@ -1107,7 +1264,6 @@ private fun FloatingPillNavBar(
             }
         }
     }
-}
 
 private fun tabIcon(tab: MainTab, selected: Boolean) = when (tab) {
     MainTab.OVERVIEW -> if (selected) Icons.Rounded.Dashboard else Icons.Outlined.Dashboard

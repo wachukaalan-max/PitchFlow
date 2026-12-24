@@ -33,7 +33,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContactPage
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Nfc
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Business
 import androidx.compose.material.icons.rounded.Check
@@ -43,9 +46,11 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,9 +78,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import coil.compose.AsyncImage
 import com.example.data.CardAssetHelper
 import com.example.data.CardDesignCatalog
@@ -101,11 +111,19 @@ fun DualSlidableCardsPager(
     eventTag: String = "",
     activeProjectName: String = "",
     onActiveCardChanged: (ShareCardMode) -> Unit = {},
+    onShareNfc: (ShareCardMode) -> Unit = {},
+    onShareQr: (ShareCardMode) -> Unit = {},
+    onSharePng: (ShareCardMode) -> Unit = {},
+    onShareVCard: (ShareCardMode) -> Unit = {},
+    onShareText: (ShareCardMode) -> Unit = {},
     pagerState: PagerState = rememberPagerState(initialPage = 0) { 2 },
     modifier: Modifier = Modifier
 ) {
+    val activeMode = if (pagerState.currentPage == 0) ShareCardMode.PERSONAL else ShareCardMode.BUSINESS
+    var showShareGlassPopover by remember { mutableStateOf(false) }
+
     LaunchedEffect(pagerState.currentPage) {
-        onActiveCardChanged(if (pagerState.currentPage == 0) ShareCardMode.PERSONAL else ShareCardMode.BUSINESS)
+        onActiveCardChanged(activeMode)
     }
 
     Column(
@@ -113,42 +131,91 @@ fun DualSlidableCardsPager(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Card mode chip header
+        // Card mode pills + floating glass Share hook at very end on the same row
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf(
-                0 to ("Personal Card" to Icons.Rounded.Person),
-                1 to ("Business Card" to Icons.Rounded.Business)
-            ).forEach { (idx, pair) ->
-                val selected = pagerState.currentPage == idx
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (selected) ZestPrimary.copy(alpha = 0.14f) else Color.Transparent,
-                    border = BorderStroke(
-                        1.dp,
-                        if (selected) ZestPrimary else ZestInk2.copy(alpha = 0.25f)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    0 to ("Personal Card" to Icons.Rounded.Person),
+                    1 to ("Business Card" to Icons.Rounded.Business)
+                ).forEach { (idx, pair) ->
+                    val selected = pagerState.currentPage == idx
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) ZestPrimary.copy(alpha = 0.14f) else Color.Transparent,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) ZestPrimary else ZestInk2.copy(alpha = 0.25f)
+                        )
                     ) {
-                        Icon(
-                            imageVector = pair.second,
-                            contentDescription = null,
-                            tint = if (selected) ZestPrimary else ZestInk2,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = pair.first,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) ZestPrimary else ZestInk2
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = pair.second,
+                                contentDescription = null,
+                                tint = if (selected) ZestPrimary else ZestInk2,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = pair.first,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) ZestPrimary else ZestInk2
+                            )
+                        }
                     }
+                }
+            }
+
+            Box {
+                IconButton(
+                    onClick = { showShareGlassPopover = !showShareGlassPopover },
+                    modifier = Modifier.testTag("card_row_share_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = if (activeMode == ShareCardMode.BUSINESS) "Share Business Card" else "Share Personal Card",
+                        tint = if (showShareGlassPopover) ZestPrimary else ZestInk,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                if (showShareGlassPopover) {
+                    FloatingGlassShareHookPopover(
+                        activeMode = activeMode,
+                        onDismiss = { showShareGlassPopover = false },
+                        onShareNfc = {
+                            showShareGlassPopover = false
+                            onShareNfc(activeMode)
+                        },
+                        onShareQr = {
+                            showShareGlassPopover = false
+                            onShareQr(activeMode)
+                        },
+                        onSharePng = {
+                            showShareGlassPopover = false
+                            onSharePng(activeMode)
+                        },
+                        onShareVCard = {
+                            showShareGlassPopover = false
+                            onShareVCard(activeMode)
+                        },
+                        onShareText = {
+                            showShareGlassPopover = false
+                            onShareText(activeMode)
+                        }
+                    )
                 }
             }
         }
@@ -400,11 +467,11 @@ private fun LuxuryCardFront(
                     }
                 }
 
-                // Center hero row: Project-themed image frame beside the name!
+                // Center hero row: Large borderless rounded-square image beside the name
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     ProjectThemedAvatarFrame(
                         bitmap = imageBitmap,
@@ -412,7 +479,7 @@ private fun LuxuryCardFront(
                         frameStyle = frameStyle,
                         accentColor = design.accentColor,
                         isDark = design.isDark,
-                        size = 62.dp,
+                        size = 86.dp,
                         isRoundedLogo = isBusiness
                     )
                     Column(
@@ -698,6 +765,177 @@ private fun BackLinkRow(
 }
 
 @Composable
+private fun FloatingGlassShareHookPopover(
+    activeMode: ShareCardMode,
+    onDismiss: () -> Unit,
+    onShareNfc: () -> Unit,
+    onShareQr: () -> Unit,
+    onSharePng: () -> Unit,
+    onShareVCard: () -> Unit,
+    onShareText: () -> Unit
+) {
+    val cardTitle = if (activeMode == ShareCardMode.BUSINESS) "Share Business Card" else "Share Personal Card"
+    val density = LocalDensity.current
+    val yOffsetPx = with(density) { 44.dp.roundToPx() }
+    val xOffsetPx = with(density) { (-6).dp.roundToPx() }
+    val glassBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f)
+    val glassBorder = Color.White.copy(alpha = 0.28f)
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+    val popScale by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0.82f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "share_glass_scale"
+    )
+    val popAlpha by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+        label = "share_glass_alpha"
+    )
+
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(xOffsetPx, yOffsetPx),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier
+                .width(240.dp)
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.9f, 0f)
+                    scaleX = popScale
+                    scaleY = popScale
+                    alpha = popAlpha
+                }
+        ) {
+            // Curved liquid glass hook / tail pointing straight up into the Share icon
+            Canvas(
+                modifier = Modifier
+                    .padding(end = 18.dp)
+                    .size(width = 22.dp, height = 10.dp)
+            ) {
+                val path = Path().apply {
+                    moveTo(0f, size.height)
+                    quadraticTo(size.width * 0.42f, size.height * 0.35f, size.width / 2f, 0f)
+                    quadraticTo(size.width * 0.58f, size.height * 0.35f, size.width, size.height)
+                    close()
+                }
+                drawPath(path = path, color = glassBg)
+                drawLine(
+                    color = glassBorder,
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width / 2f, 0f),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = glassBorder,
+                    start = Offset(size.width / 2f, 0f),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(24.dp),
+                        tint = MaterialTheme.colorScheme.surface,
+                        accent = ZestPrimary,
+                        alpha = 0.78f,
+                        borderWidth = 1.25.dp,
+                        strongRim = true,
+                        animateSheen = true,
+                        sheenAlpha = 0.14f,
+                        elevation = 20.dp
+                    )
+                    .padding(vertical = 8.dp, horizontal = 8.dp)
+                    .testTag("floating_glass_share_popover"),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = cardTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ZestPrimary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+                GlassShareActionRow(
+                    label = "NFC Tap",
+                    icon = Icons.Outlined.Nfc,
+                    testTag = "glass_share_nfc_btn",
+                    onClick = onShareNfc
+                )
+                GlassShareActionRow(
+                    label = "QR Code",
+                    icon = Icons.Outlined.QrCode2,
+                    testTag = "glass_share_qr_btn",
+                    onClick = onShareQr
+                )
+                GlassShareActionRow(
+                    label = "HD PNG",
+                    icon = Icons.Outlined.Image,
+                    testTag = "glass_share_png_btn",
+                    onClick = onSharePng
+                )
+                GlassShareActionRow(
+                    label = "vCard (.vcf)",
+                    icon = Icons.Outlined.ContactPage,
+                    testTag = "glass_share_vcard_btn",
+                    onClick = onShareVCard
+                )
+                GlassShareActionRow(
+                    label = "Share Sheet",
+                    icon = Icons.Rounded.Share,
+                    testTag = "glass_share_text_btn",
+                    onClick = onShareText
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassShareActionRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = ZestInk,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = ZestInk
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProjectThemedAvatarFrame(
     bitmap: Bitmap?,
     initial: String,
@@ -707,66 +945,33 @@ private fun ProjectThemedAvatarFrame(
     size: Dp,
     isRoundedLogo: Boolean
 ) {
-    val frameShape = when {
-        isRoundedLogo && frameStyle == ProjectFrameStyle.TECH_CYBER -> RoundedCornerShape(14.dp)
-        isRoundedLogo -> RoundedCornerShape(18.dp)
-        frameStyle == ProjectFrameStyle.TECH_CYBER -> RoundedCornerShape(18.dp)
-        frameStyle == ProjectFrameStyle.FINTECH_GOLD -> RoundedCornerShape(16.dp)
-        else -> CircleShape
-    }
-    val frameColors = when (frameStyle) {
-        ProjectFrameStyle.TECH_CYBER -> listOf(Color(0xFF42E8FF), Color(0xFF7B5CFF), accentColor)
-        ProjectFrameStyle.CLIMATE_NATURE -> listOf(Color(0xFF45D98E), Color(0xFFF3C669), accentColor)
-        ProjectFrameStyle.FINTECH_GOLD -> listOf(Color(0xFFF6D365), Color(0xFFC89B3C), accentColor)
-        ProjectFrameStyle.HEALTH_PULSE -> listOf(Color(0xFFFF6E91), Color(0xFF4FD1C5), accentColor)
-        ProjectFrameStyle.MINIMAL_LUXE -> listOf(accentColor, accentColor.copy(alpha = 0.55f))
-    }
+    // Borderless, large, very rounded square (squircle) matching user spec
+    val squircleShape = RoundedCornerShape(percent = 30)
 
     Box(
         modifier = Modifier
             .size(size)
-            .background(Brush.linearGradient(frameColors), frameShape)
-            .padding(2.5.dp),
+            .clip(squircleShape)
+            .background(
+                if (bitmap != null) Color.Transparent
+                else if (isDark) Color(0xFF1A202C) else Color(0xFFECEFF4)
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(frameShape)
-                .background(if (isDark) Color(0xFF141720) else Color(0xFFF2F4F8)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Card photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = initial,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = accentColor
-                )
-            }
-        }
-        // Subtle project-domain corner flourish for Tech or FinTech
-        if (frameStyle == ProjectFrameStyle.TECH_CYBER || frameStyle == ProjectFrameStyle.FINTECH_GOLD) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val stroke = Stroke(
-                    width = 1.8.dp.toPx(),
-                    pathEffect = if (frameStyle == ProjectFrameStyle.TECH_CYBER) {
-                        PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                    } else null
-                )
-                drawRoundRect(
-                    brush = Brush.linearGradient(frameColors),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx(), 16.dp.toPx()),
-                    style = stroke
-                )
-            }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = if (isRoundedLogo) "Company logo" else "Founder photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = accentColor
+            )
         }
     }
 }

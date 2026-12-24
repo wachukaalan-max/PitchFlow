@@ -193,27 +193,16 @@ fun ZestPillButton(
     contentColor: Color = Color.White,
     testTag: String? = null
 ) {
-    Button(
+    LiquidGlassButton(
+        text = text,
         onClick = onClick,
+        modifier = modifier,
+        icon = icon,
         enabled = enabled,
-        shape = RoundedCornerShape(50),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-            disabledContainerColor = ZestSurface2,
-            disabledContentColor = ZestInk2
-        ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+        containerColor = containerColor,
+        contentColor = contentColor,
+        testTag = testTag
+    )
 }
 
 @Composable
@@ -225,23 +214,16 @@ fun ZestOutlinedPillButton(
     enabled: Boolean = true,
     testTag: String? = null
 ) {
-    OutlinedButton(
+    LiquidGlassButton(
+        text = text,
         onClick = onClick,
+        modifier = modifier,
+        icon = icon,
         enabled = enabled,
-        shape = RoundedCornerShape(50),
-        border = BorderStroke(1.dp, ZestLine),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = ZestInk),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = ZestInk,
+        testTag = testTag
+    )
 }
 
 @Composable
@@ -252,22 +234,20 @@ fun ZestFilterPill(
     modifier: Modifier = Modifier,
     testTag: String? = null
 ) {
-    Surface(
+    LiquidGlassPillSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) ZestPrimary else ZestSurface,
-        contentColor = if (selected) Color.White else ZestInk,
-        border = if (selected) null else BorderStroke(1.dp, ZestLine),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+        selected = selected,
+        accent = ZestPrimary,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        modifier = modifier,
+        testTag = testTag
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ZestInk,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

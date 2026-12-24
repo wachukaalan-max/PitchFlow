@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +54,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +75,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.GmailAuthHelper
+import com.example.core.GmailAuthOutcome
+import com.example.core.findActivity
 import com.example.data.AsyncUiState
 import com.example.data.Campaign
 import com.example.data.CampaignRecipient
@@ -76,11 +85,13 @@ import com.example.data.DeliveryStatus
 import com.example.data.DncEntry
 import com.example.data.FounderPreferences
 import com.example.data.GmailMessageRecord
+import kotlinx.coroutines.launch
 import com.example.data.Investor
 import com.example.data.Project
 import com.example.data.ResponseStatus
 import com.example.data.safeDeliveryStatus
 import com.example.data.safeResponseStatus
+import com.example.ui.components.LiquidGlassSheetDefaults
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestEmptyState
 import com.example.ui.components.ZestFilterPill
@@ -109,16 +120,46 @@ private data class QueueDraft(
 private enum class QueueItemState { QUEUED, SENT, SKIPPED }
 private enum class OutreachSubTab { TRACKING, SEND_QUEUE, LIVE_GMAIL }
 
-private fun renderPersonalized(template: String, inv: Investor, project: Project): String {
+private fun stripLegacyTokens(raw: String): String = raw
+    .replace("{{first_name}}", "")
+    .replace("{{firm}}", "your firm")
+    .replace("{{project_name}}", "our venture")
+    .replace("{{thesis_hook}}", "your recent focus")
+    .replace(Regex("\\s{2,}"), " ")
+    .trim()
+
+private fun assemblePersonalizedBody(
+    greeting: String,
+    hook: String,
+    useAutoInvestorHook: Boolean,
+    pitch: String,
+    cta: String,
+    signOff: String,
+    inv: Investor,
+    project: Project
+): String {
     val firstName = inv.contactName.trim().substringBefore(" ").ifEmpty { "there" }
-    val thesisHook = inv.pastInvestments.split(",").firstOrNull()?.trim()
-        ?.takeIf { it.isNotEmpty() }?.let { "your backing of $it" }
-        ?: "your focus on ${inv.industryFocus.ifEmpty { project.industryFocus.ifEmpty { "our space" } }}"
-    return template
-        .replace("{{first_name}}", firstName)
-        .replace("{{firm}}", inv.firmName)
-        .replace("{{project_name}}", project.name)
-        .replace("{{thesis_hook}}", thesisHook)
+    val autoHook = inv.pastInvestments.split(",").firstOrNull()?.trim()
+        ?.takeIf { it.isNotEmpty() }?.let { "I noticed your backing of $it" }
+        ?: "I noticed your focus on ${inv.industryFocus.ifEmpty { project.industryFocus.ifEmpty { "our space" } }}"
+    val greetingLine = "${greeting.trim().ifEmpty { "Hi" }} $firstName,"
+    val effectiveHook = if (useAutoInvestorHook || hook.isBlank()) autoHook else hook.trim()
+    val effectivePitch = pitch.trim().ifEmpty {
+        "We're building ${project.name} and believe it's a strong fit for ${inv.firmName}."
+    }
+    return buildList {
+        add(greetingLine)
+        add("")
+        add(listOf(effectiveHook.trimEnd('.') + ".", effectivePitch).filter { it.isNotBlank() }.joinToString(" "))
+        if (cta.isNotBlank()) {
+            add("")
+            add(cta.trim())
+        }
+        if (signOff.isNotBlank()) {
+            add("")
+            add(signOff.trim())
+        }
+    }.joinToString("\n")
 }
 
 private fun launchSingleEmailDraft(context: Context, email: String, subject: String, body: String) {
@@ -151,11 +192,14 @@ fun OutreachScreen(
     gmailSyncing: Boolean = false,
     gmailDraftReplyState: AsyncUiState<Pair<String, String>> = AsyncUiState.Idle,
     preferences: FounderPreferences,
+    userEmail: String = "",
+    founderName: String = "Founder",
     draftTemplateState: AsyncUiState<Pair<String, String>>,
     preselectedInvestorIds: Set<String> = emptySet(),
     onConsumePreselected: () -> Unit = {},
     onGenerateTemplate: (Project, String) -> Unit,
     onClearDraftState: () -> Unit,
+    onConnectGmailAuthorized: (token: String, email: String) -> Unit = { _, _ -> },
     onConnectGmailToken: (String) -> Unit = {},
     onSyncGmail: () -> Unit = {},
     onDisconnectGmail: () -> Unit = {},
@@ -182,18 +226,86 @@ fun OutreachScreen(
     onCreateProject: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+
     var activeTab by remember { mutableStateOf(if (campaigns.isEmpty()) OutreachSubTab.SEND_QUEUE else OutreachSubTab.TRACKING) }
-    var showConnectGmailDialog by remember { mutableStateOf(false) }
     var replyTargetMessage by remember { mutableStateOf<GmailMessageRecord?>(null) }
+    var gmailAuthBusy by remember { mutableStateOf(false) }
+    var gmailAuthError by remember { mutableStateOf<String?>(null) }
+
+    val loginEmail = userEmail.trim().ifBlank { preferences.gmailConnectedEmail }
+    val gmailResolutionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        gmailAuthBusy = false
+        if (res.resultCode == Activity.RESULT_OK && activity != null) {
+            when (val parsed = GmailAuthHelper.parseAuthorizationResult(activity, res.data, loginEmail)) {
+                is GmailAuthOutcome.Authorized -> {
+                    gmailAuthError = null
+                    onConnectGmailAuthorized(parsed.accessToken, parsed.email)
+                }
+                is GmailAuthOutcome.Failed -> gmailAuthError = parsed.message
+                is GmailAuthOutcome.ResolutionRequired -> gmailAuthError = "Additional Gmail consent required."
+            }
+        } else {
+            gmailAuthError = "Gmail access was cancelled."
+        }
+    }
+
+    fun startGoogleGmailAuth() {
+        val act = activity ?: run {
+            gmailAuthError = "Unable to start Gmail authorization without an Activity."
+            return
+        }
+        gmailAuthBusy = true
+        gmailAuthError = null
+        scope.launch {
+            when (val outcome = GmailAuthHelper.authorizeForAccount(act, loginEmail)) {
+                is GmailAuthOutcome.Authorized -> {
+                    gmailAuthBusy = false
+                    onConnectGmailAuthorized(outcome.accessToken, outcome.email)
+                }
+                is GmailAuthOutcome.ResolutionRequired -> {
+                    runCatching {
+                        gmailResolutionLauncher.launch(IntentSenderRequest.Builder(outcome.pendingIntent).build())
+                    }.onFailure { err ->
+                        gmailAuthBusy = false
+                        gmailAuthError = err.localizedMessage ?: "Couldn't open Google Gmail consent."
+                    }
+                }
+                is GmailAuthOutcome.Failed -> {
+                    gmailAuthBusy = false
+                    gmailAuthError = outcome.message
+                }
+            }
+        }
+    }
+
     var campaignName by remember(activeProject?.id) {
         mutableStateOf("${activeProject?.name ?: "Raise"} Wave ${campaigns.size + 1}")
     }
-    var subject by remember { mutableStateOf("Quick intro — {{project_name}}") }
-    var body by remember {
+    var subject by remember(activeProject?.id) {
+        mutableStateOf("Quick intro — ${activeProject?.name ?: "Pitch"}")
+    }
+    var greeting by remember { mutableStateOf("Hi") }
+    var useAutoInvestorHook by remember { mutableStateOf(true) }
+    var hook by remember { mutableStateOf("") }
+    var pitch by remember(activeProject?.id) {
+        val projName = activeProject?.name ?: "our startup"
+        val summary = activeProject?.thesisSummary?.trim().orEmpty()
         mutableStateOf(
-            "Hi {{first_name}},\n\nI noticed {{thesis_hook}} and thought {{project_name}} might be a strong fit for {{firm}}. I'm a solo founder building fast—would love to share our 6-slide deck if you're taking a look.\n\nBest,\nFounder"
+            if (summary.isNotBlank()) "We're building $projName — $summary"
+            else "I'm building $projName and think it could be a strong fit for your fund."
         )
     }
+    var cta by remember {
+        mutableStateOf("Would love to share our 6-slide deck if you're taking a look.")
+    }
+    var signOff by remember(founderName) {
+        mutableStateOf("Best,\n${founderName.trim().ifBlank { "Founder" }}")
+    }
+
     var selectedIds by remember(investors.size) {
         val dncEmails = dncEntries.map { it.email.lowercase() }.toSet()
         mutableStateOf(
@@ -216,8 +328,27 @@ fun OutreachScreen(
 
     LaunchedEffect(draftTemplateState) {
         if (draftTemplateState is AsyncUiState.Success) {
-            subject = draftTemplateState.data.first
-            body = draftTemplateState.data.second
+            val cleanSubj = draftTemplateState.data.first
+                .replace("{{project_name}}", activeProject?.name ?: "our startup")
+                .trim()
+            subject = cleanSubj.ifBlank { subject }
+            val paragraphs = draftTemplateState.data.second
+                .split(Regex("\\n\\s*\\n"))
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            val contentParagraphs = paragraphs.filterNot { p ->
+                p.startsWith("Hi ", ignoreCase = true) ||
+                    p.startsWith("Hello ", ignoreCase = true) ||
+                    p.startsWith("Best", ignoreCase = true) ||
+                    p.startsWith("Thanks", ignoreCase = true) ||
+                    p.startsWith("Cheers", ignoreCase = true)
+            }
+            if (contentParagraphs.isNotEmpty()) {
+                pitch = stripLegacyTokens(contentParagraphs.first())
+                if (contentParagraphs.size >= 2) {
+                    cta = stripLegacyTokens(contentParagraphs.last())
+                }
+            }
             onClearDraftState()
         }
     }
@@ -277,14 +408,34 @@ fun OutreachScreen(
                                     color = ZestInk
                                 )
                                 Text(
-                                    text = if (isConnected) preferences.gmailConnectedEmail.ifBlank { "OAuth active · AI tracking enabled" }
-                                    else "Link Gmail OAuth to track replies live & let AI Autopilot score threads.",
+                                    text = if (isConnected) {
+                                        preferences.gmailConnectedEmail.ifBlank { loginEmail.ifBlank { "Google account linked" } }
+                                    } else if (loginEmail.isNotBlank()) {
+                                        "Connect your login account ($loginEmail) to sync replies live & let AI Autopilot score threads."
+                                    } else {
+                                        "Authorize your signed-in Google account to sync investor replies live."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ZestInk2
                                 )
                             }
                             if (isConnected) {
                                 ZestStatusBadge("LIVE", ZestSuccessSoft, ZestSuccess)
+                            }
+                        }
+                        if (gmailAuthError != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ZestDangerSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = gmailAuthError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZestDanger,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -307,9 +458,14 @@ fun OutreachScreen(
                             }
                         } else {
                             ZestPillButton(
-                                text = "Connect Gmail OAuth",
+                                text = when {
+                                    gmailAuthBusy -> "Authorizing…"
+                                    loginEmail.isNotBlank() -> "Connect $loginEmail"
+                                    else -> "Connect Login Gmail"
+                                },
                                 icon = Icons.Rounded.Email,
-                                onClick = { showConnectGmailDialog = true },
+                                enabled = !gmailAuthBusy,
+                                onClick = { startGoogleGmailAuth() },
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "connect_gmail_oauth_btn"
                             )
@@ -426,26 +582,129 @@ fun OutreachScreen(
                             label = { Text("Campaign Name") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("send_queue_campaign_input")
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
                             value = subject,
                             onValueChange = { subject = it },
-                            label = { Text("Subject Template") },
+                            label = { Text("Subject Line") },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("send_queue_subject_input")
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = greeting,
+                                onValueChange = { greeting = it },
+                                label = { Text("Greeting") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f).testTag("send_queue_greeting_input")
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ZestPrimarySoft,
+                                modifier = Modifier.padding(top = 6.dp)
+                            ) {
+                                Text(
+                                    text = "+ First Name",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ZestPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Use investor's AI thesis hook automatically",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestInk2
+                            )
+                            Switch(
+                                checked = useAutoInvestorHook,
+                                onCheckedChange = { useAutoInvestorHook = it },
+                                modifier = Modifier.testTag("send_queue_auto_hook_switch")
+                            )
+                        }
+                        if (!useAutoInvestorHook) {
+                            OutlinedTextField(
+                                value = hook,
+                                onValueChange = { hook = it },
+                                label = { Text("Opening Hook") },
+                                placeholder = { Text("e.g. Loved your recent Seed investment in...") },
+                                minLines = 2,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("send_queue_hook_input")
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        OutlinedTextField(
+                            value = pitch,
+                            onValueChange = { pitch = it },
+                            label = { Text("Pitch") },
+                            minLines = 3,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("send_queue_pitch_input")
                         )
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(
-                            value = body,
-                            onValueChange = { body = it },
-                            label = { Text("Body ({{first_name}}, {{firm}}, {{project_name}}, {{thesis_hook}})") },
-                            minLines = 5,
+                            value = cta,
+                            onValueChange = { cta = it },
+                            label = { Text("Call to Action") },
+                            minLines = 2,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().testTag("send_queue_cta_input")
                         )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = signOff,
+                            onValueChange = { signOff = it },
+                            label = { Text("Sign-off") },
+                            minLines = 2,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("send_queue_signoff_input")
+                        )
+                        val previewInvestor = investors.firstOrNull { it.id in selectedIds } ?: investors.firstOrNull()
+                        if (previewInvestor != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = ZestSurface2,
+                                border = BorderStroke(1.dp, ZestLine),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Preview for ${previewInvestor.contactName.ifBlank { previewInvestor.firmName }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ZestPrimary
+                                    )
+                                    Text(
+                                        text = assemblePersonalizedBody(
+                                            greeting, hook, useAutoInvestorHook, pitch, cta, signOff, previewInvestor, activeProject
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ZestInk2
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ZestOutlinedPillButton(
@@ -647,15 +906,21 @@ fun OutreachScreen(
         val targets = investors
             .filter { it.id in selectedIds && !it.doNotContact && it.email.lowercase() !in dncSet }
             .take(preferences.dailySendLimit)
-        val queueDrafts = remember(targets, subject, body, activeProject, preferences.defaultOptOutLine) {
+        val queueDrafts = remember(targets, subject, greeting, hook, useAutoInvestorHook, pitch, cta, signOff, activeProject, preferences.defaultOptOutLine) {
             targets.map { inv ->
-                val renderedSubj = renderPersonalized(subject, inv, activeProject)
-                val renderedBodyBase = renderPersonalized(body, inv, activeProject)
+                val renderedBodyBase = assemblePersonalizedBody(
+                    greeting, hook, useAutoInvestorHook, pitch, cta, signOff, inv, activeProject
+                )
                 val fullBody = if (preferences.defaultOptOutLine.isNotBlank()) {
                     "$renderedBodyBase\n\n—\n${preferences.defaultOptOutLine}"
                 } else renderedBodyBase
-                QueueDraft(inv, renderedSubj, fullBody)
+                QueueDraft(inv, subject.trim(), fullBody)
             }
+        }
+        val combinedBodySummary = remember(greeting, hook, useAutoInvestorHook, pitch, cta, signOff) {
+            listOf(greeting, if (useAutoInvestorHook) "Auto thesis hook" else hook, pitch, cta, signOff)
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n")
         }
         PersonalizedSendQueueSheet(
             campaignName = campaignName,
@@ -667,7 +932,7 @@ fun OutreachScreen(
                         activeProject.id,
                         campaignName,
                         subject,
-                        body,
+                        combinedBodySummary,
                         preferences.defaultOptOutLine,
                         preferences.dailySendLimit.toLong(),
                         sentInvestors,
@@ -677,45 +942,6 @@ fun OutreachScreen(
                 }
             },
             onDismiss = { showSendQueueSheet = false }
-        )
-    }
-
-    if (showConnectGmailDialog) {
-        var tokenInput by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showConnectGmailDialog = false },
-            title = { Text("Connect Gmail OAuth") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Paste your Gmail OAuth 2.0 access token (scopes: gmail.readonly, gmail.send, gmail.modify) to enable live inbox sync and AI-drafted sending inside PitchFlow.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ZestInk2
-                    )
-                    OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = { tokenInput = it },
-                        label = { Text("OAuth Access Token (ya29.…)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("gmail_token_input")
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onConnectGmailToken(tokenInput)
-                        showConnectGmailDialog = false
-                    },
-                    enabled = tokenInput.isNotBlank(),
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Connect & Sync") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showConnectGmailDialog = false }) { Text("Cancel") }
-            }
         )
     }
 
@@ -734,7 +960,10 @@ fun OutreachScreen(
                 onClearGmailReplyState()
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = ZestSurface
+            containerColor = LiquidGlassSheetDefaults.containerColor(),
+            scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+            dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -804,7 +1033,9 @@ private fun PersonalizedSendQueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.pitchflow.kzvqmr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 2
-    versionName = "2.0"
+    versionCode = 3
+    versionName = "2.1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -126,6 +126,8 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.zxing.core)
+  implementation(libs.play.services.auth)
+  implementation(libs.androidx.exifinterface)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

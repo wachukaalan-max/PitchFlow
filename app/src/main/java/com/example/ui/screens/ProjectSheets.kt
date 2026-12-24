@@ -1,23 +1,35 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,12 +74,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.example.data.AnalyticsEngine
 import com.example.data.AsyncUiState
 import com.example.data.Investor
@@ -81,11 +101,16 @@ import com.example.ui.theme.ZestSurface2
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassDialogSurface
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassSheetDefaults
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestFilterPill
 import com.example.ui.components.ZestOutlinedPillButton
 import com.example.ui.components.ZestPillButton
 import com.example.ui.components.ZestStatusBadge
+import com.example.ui.components.liquidGlassSurface
 import com.example.ui.theme.ZestDanger
 import com.example.ui.theme.ZestDangerSoft
 import com.example.ui.theme.ZestInk
@@ -96,6 +121,338 @@ import com.example.ui.theme.ZestPrimarySoft
 import com.example.ui.theme.ZestSecondarySoft
 import com.example.ui.theme.ZestSurface
 import com.example.ui.theme.ZestWarning
+
+/**
+ * Animated liquid glass popover anchored directly beneath the top bar project switcher pill.
+ * Blooms smoothly with spring physics and a drawn glass hook while the workspace blurs behind it.
+ */
+@Composable
+fun LiquidProjectSwitcherPopover(
+    anchorBottomPx: Int,
+    anchorCenterXPx: Int,
+    summaries: List<ProjectFundsSummary>,
+    selectedProjectId: String?,
+    onSelect: (String?) -> Unit,
+    onCreateProject: () -> Unit,
+    onEditProject: (Project) -> Unit = {},
+    onToggleArchiveProject: (Project, Boolean) -> Unit = { _, _ -> },
+    onDeleteProject: (Project) -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+
+    var showArchived by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<Project?>(null) }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+
+    val popScale by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0.80f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow),
+        label = "project_popover_scale"
+    )
+    val popAlpha by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
+        label = "project_popover_alpha"
+    )
+    val popOffsetY by animateFloatAsState(
+        targetValue = if (revealed) 0f else -18f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+        label = "project_popover_offset_y"
+    )
+
+    val activeSummaries = remember(summaries) { summaries.filter { !it.project.archived } }
+    val archivedSummaries = remember(summaries) { summaries.filter { it.project.archived } }
+    val visibleSummaries = if (showArchived) summaries else activeSummaries
+
+    val density = LocalDensity.current
+    val horizontalMarginPx = with(density) { 14.dp.roundToPx() }
+    val topGapPx = with(density) { 6.dp.roundToPx() }
+    val hookHalfWidthDp = 12.dp
+    val glassBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f)
+    val glassRim = Color.White.copy(alpha = 0.34f)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Subtle scrim capturing taps outside the liquid popover
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.30f * popAlpha))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        )
+
+        val safeTopY = (anchorBottomPx + topGapPx).coerceAtLeast(with(density) { 80.dp.roundToPx() })
+        val hookXInPopover = (anchorCenterXPx - horizontalMarginPx).coerceAtLeast(with(density) { 28.dp.roundToPx() })
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .widthIn(max = 440.dp)
+                .offset {
+                    IntOffset(
+                        x = 0,
+                        y = (safeTopY + with(density) { popOffsetY.dp.roundToPx() })
+                    )
+                }
+                .graphicsLayer {
+                    transformOrigin = TransformOrigin(0.22f, 0f)
+                    scaleX = popScale
+                    scaleY = popScale
+                    alpha = popAlpha
+                }
+                .testTag("liquid_project_popover")
+        ) {
+            // Curved liquid glass pointer hook linking straight up to the project pill
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+            ) {
+                val cx = hookXInPopover.toFloat().coerceIn(28.dp.toPx(), size.width - 28.dp.toPx())
+                val hw = hookHalfWidthDp.toPx()
+                val path = Path().apply {
+                    moveTo(cx - hw, size.height)
+                    quadraticTo(cx - hw * 0.35f, size.height * 0.42f, cx, 0f)
+                    quadraticTo(cx + hw * 0.35f, size.height * 0.42f, cx + hw, size.height)
+                    close()
+                }
+                drawPath(path = path, color = glassBg)
+                drawLine(
+                    color = glassRim,
+                    start = Offset(cx - hw, size.height),
+                    end = Offset(cx, 0f),
+                    strokeWidth = 1.2.dp.toPx()
+                )
+                drawLine(
+                    color = glassRim,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx + hw, size.height),
+                    strokeWidth = 1.2.dp.toPx()
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(26.dp),
+                        tint = MaterialTheme.colorScheme.surface,
+                        accent = ZestPrimary,
+                        alpha = 0.78f,
+                        borderWidth = 1.25.dp,
+                        strongRim = true,
+                        animateSheen = true,
+                        sheenAlpha = 0.14f,
+                        elevation = 24.dp
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Switch & Manage Projects",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = ZestInk
+                        )
+                        Text(
+                            text = "Pick a round or manage active pipelines.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk2
+                        )
+                    }
+                    LiquidGlassIconButton(
+                        onClick = onDismiss,
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close project switcher",
+                        visualSize = 34.dp,
+                        iconSize = 18.dp,
+                        testTag = "project_popover_close_btn"
+                    )
+                }
+
+                if (archivedSummaries.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ZestFilterPill("Active (${activeSummaries.size})", !showArchived, { showArchived = false })
+                        ZestFilterPill("Archived (${archivedSummaries.size})", showArchived, { showArchived = true })
+                    }
+                }
+
+                // All Active Projects rollup card (glass)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassSurface(
+                            shape = RoundedCornerShape(20.dp),
+                            tint = if (selectedProjectId == null) ZestPrimary.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surface,
+                            accent = ZestPrimary,
+                            alpha = if (selectedProjectId == null) 0.74f else 0.50f,
+                            strongRim = selectedProjectId == null,
+                            animateSheen = selectedProjectId == null
+                        )
+                        .clickable { onSelect(null); onDismiss() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("project_popover_all_option"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Layers, contentDescription = null, tint = ZestPrimary)
+                        Column {
+                            Text("All Active Projects", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ZestInk)
+                            Text(
+                                "${activeSummaries.size} active · ${AnalyticsEngine.formatCompactMoney(activeSummaries.sumOf { it.totalRaised })} raised",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ZestInk2
+                            )
+                        }
+                    }
+                    if (selectedProjectId == null) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = ZestPrimary)
+                    }
+                }
+
+                visibleSummaries.forEach { s ->
+                    val active = selectedProjectId == s.project.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlassSurface(
+                                shape = RoundedCornerShape(20.dp),
+                                tint = if (active) ZestPrimary.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surface,
+                                accent = ZestPrimary,
+                                alpha = if (active) 0.74f else 0.46f,
+                                strongRim = active,
+                                animateSheen = false
+                            )
+                            .clickable { onSelect(s.project.id); onDismiss() }
+                            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                            .testTag("project_popover_item_${s.project.id}"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(vertical = 4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(s.project.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = ZestInk)
+                                if (s.project.archived) {
+                                    ZestStatusBadge("Archived", ZestSecondarySoft, ZestWarning)
+                                }
+                            }
+                            Text(
+                                "${s.project.roundType} · ${AnalyticsEngine.formatCompactMoney(s.totalRaised, s.project.currency)} / ${AnalyticsEngine.formatCompactMoney(s.project.targetRaise, s.project.currency)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ZestInk2
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LiquidGlassIconButton(
+                                onClick = {
+                                    onDismiss()
+                                    onEditProject(s.project)
+                                },
+                                icon = Icons.Outlined.Edit,
+                                contentDescription = "Edit project",
+                                tint = ZestInk2,
+                                visualSize = 32.dp,
+                                iconSize = 16.dp,
+                                testTag = "edit_project_btn_${s.project.id}"
+                            )
+                            LiquidGlassIconButton(
+                                onClick = { onToggleArchiveProject(s.project, !s.project.archived) },
+                                icon = if (s.project.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                                contentDescription = if (s.project.archived) "Restore project" else "Archive project",
+                                tint = ZestInk2,
+                                visualSize = 32.dp,
+                                iconSize = 16.dp,
+                                testTag = "archive_project_btn_${s.project.id}"
+                            )
+                            LiquidGlassIconButton(
+                                onClick = { pendingDelete = s.project },
+                                icon = Icons.Outlined.Delete,
+                                contentDescription = "Delete project",
+                                tint = ZestDanger,
+                                accent = ZestDanger,
+                                visualSize = 32.dp,
+                                iconSize = 16.dp,
+                                testTag = "delete_project_btn_${s.project.id}"
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                LiquidGlassButton(
+                    text = "New Fundraising Project",
+                    icon = Icons.Rounded.Add,
+                    onClick = { onDismiss(); onCreateProject() },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "sheet_new_project_button"
+                )
+            }
+        }
+    }
+
+    pendingDelete?.let { proj ->
+        Dialog(onDismissRequest = { pendingDelete = null }) {
+            LiquidGlassDialogSurface {
+                Text(
+                    text = "Delete \"${proj.name}\"?",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = ZestInk
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "This permanently deletes the project along with its stages, investors, outreach records, meetings, and tasks. Consider archiving instead if you want to keep history.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ZestInk2
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
+                ) {
+                    LiquidGlassButton(
+                        text = "Cancel",
+                        onClick = { pendingDelete = null },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = ZestInk
+                    )
+                    LiquidGlassButton(
+                        text = "Delete",
+                        onClick = {
+                            pendingDelete = null
+                            onDeleteProject(proj)
+                            onDismiss()
+                        },
+                        containerColor = ZestDanger,
+                        contentColor = Color.White
+                    )
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,7 +476,9 @@ fun ProjectSwitcherSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -293,7 +652,9 @@ fun EditProjectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -432,7 +793,9 @@ fun CreateProjectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -705,7 +1068,9 @@ fun AddInvestorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

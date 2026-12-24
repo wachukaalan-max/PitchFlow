@@ -4,9 +4,11 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.provider.Settings
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,8 +18,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +43,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Nfc
-import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.rounded.Check
@@ -59,11 +57,14 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -97,8 +98,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -113,11 +112,17 @@ import com.example.data.CardExportHelper
 import com.example.data.FounderProfile
 import com.example.data.NfcAvailability
 import com.example.data.NfcCardHelper
+import com.example.data.PreferencesManager
+import com.example.data.SavedAccountSummary
 import com.example.data.ScannedContact
 import com.example.data.ShareCardMode
 import com.example.ui.components.DualSlidableCardsPager
+import com.example.ui.components.ImageCropEditorDialog
+import com.example.ui.components.LiquidGlassButton
+import com.example.ui.components.LiquidGlassIconButton
+import com.example.ui.components.LiquidGlassPlatformBar
+import com.example.ui.components.LiquidGlassSheetDefaults
 import com.example.ui.components.LuxuryCardThemePickerRow
-import com.example.ui.components.rememberTactileInteraction
 import com.example.ui.theme.ZestBackground
 import com.example.ui.theme.ZestDanger
 import com.example.ui.theme.ZestDangerSoft
@@ -132,8 +137,6 @@ import com.example.ui.theme.ZestSuccess
 import com.example.ui.theme.ZestSuccessSoft
 import com.example.ui.theme.ZestSurface
 import com.example.ui.theme.ZestSurface2
-import com.example.ui.theme.ZestTertiary
-import com.example.ui.theme.ZestTertiarySoft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -163,7 +166,15 @@ fun ProfileScreen(
     founderAvatarPath: String = "",
     companyLogoPath: String = "",
     onUpdateFounderAvatarAsset: (localPath: String, thumbB64: String) -> Unit = { _, _ -> },
-    onUpdateCompanyLogoAsset: (localPath: String, thumbB64: String) -> Unit = { _, _ -> }
+    onUpdateCompanyLogoAsset: (localPath: String, thumbB64: String) -> Unit = { _, _ -> },
+    savedAccounts: List<SavedAccountSummary> = emptyList(),
+    currentUserId: String = "",
+    userEmail: String = "",
+    nfcAlwaysReady: Boolean = false,
+    onToggleNfcAlwaysReady: (Boolean) -> Unit = {},
+    onOpenDeviceSetup: () -> Unit = {},
+    onSwitchAccount: () -> Unit = {},
+    onRemoveSavedAccount: (String) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -225,16 +236,23 @@ fun ProfileScreen(
         }
     }
 
+    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCropTarget by remember { mutableStateOf<String?>(null) } // "founder_avatar" | "company_logo"
+    var savingCroppedImage by remember { mutableStateOf(false) }
+
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
-                    CardAssetHelper.savePickedImage(context, uri, "founder_avatar", 1024)
+                    CardAssetHelper.decodeOrientedBitmap(context, uri, 2048)
                 }
-                res.onSuccess { processed ->
-                    onUpdateFounderAvatarAsset(processed.localHdPath, processed.cloudThumbBase64)
-                    onShowMessage("HD founder photo enhanced & synced")
-                }.onFailure { onShowMessage("Couldn't process photo") }
+                res.onSuccess { bmp ->
+                    pendingCropBitmap?.recycle()
+                    pendingCropBitmap = bmp
+                    pendingCropTarget = "founder_avatar"
+                }.onFailure {
+                    onShowMessage("Couldn't open image. Supported: PNG, JPG, JPEG, WEBP, HEIC.")
+                }
             }
         }
     }
@@ -243,17 +261,21 @@ fun ProfileScreen(
         if (uri != null) {
             scope.launch {
                 val res = withContext(Dispatchers.IO) {
-                    CardAssetHelper.savePickedImage(context, uri, "company_logo", 1024)
+                    CardAssetHelper.decodeOrientedBitmap(context, uri, 2048)
                 }
-                res.onSuccess { processed ->
-                    onUpdateCompanyLogoAsset(processed.localHdPath, processed.cloudThumbBase64)
-                    onShowMessage("HD company logo enhanced & synced")
-                }.onFailure { onShowMessage("Couldn't process logo") }
+                res.onSuccess { bmp ->
+                    pendingCropBitmap?.recycle()
+                    pendingCropBitmap = bmp
+                    pendingCropTarget = "company_logo"
+                }.onFailure {
+                    onShowMessage("Couldn't open logo. Supported: PNG, JPG, JPEG, WEBP, HEIC.")
+                }
             }
         }
     }
 
     var showEditSheet by remember { mutableStateOf(false) }
+    var showAccountSwitcher by remember { mutableStateOf(false) }
     var showQrDialog by remember { mutableStateOf(false) }
     var showPngDialog by remember { mutableStateOf(false) }
     var showVCardDialog by remember { mutableStateOf(false) }
@@ -284,7 +306,7 @@ fun ProfileScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val vCard = CardExportHelper.buildVCard(profile)
+                val vCard = NfcCardHelper.buildCardVCard(profile, activeCardMode)
                 val result = withContext(Dispatchers.IO) {
                     CardExportHelper.saveVCardToUri(context, uri, vCard)
                 }
@@ -299,52 +321,78 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(ZestBackground)
     ) {
-        // Header bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("profile_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = ZestInk
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-                Column {
-                    Text(
-                        text = "Founder Profile",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ZestInk
-                    )
-                    Text(
-                        text = "${design.name} · Digital Card",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ZestInk2
-                    )
-                }
-            }
-            OutlinedButton(
-                onClick = { showEditSheet = true },
-                shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, ZestLine),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+        // Full-width liquid glass platform header bar
+        LiquidGlassPlatformBar(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("profile_edit_btn")
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Edit")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    LiquidGlassIconButton(
+                        onClick = onBack,
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = ZestInk,
+                        visualSize = 38.dp,
+                        iconSize = 20.dp,
+                        testTag = "profile_back_btn"
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    val founderHeading = remember(profile.fullName, userEmail) {
+                        profile.fullName.trim().ifBlank {
+                            userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() }.ifBlank { "Founder" }
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showAccountSwitcher = true }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("profile_account_switcher_btn")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = founderHeading,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = ZestInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Switch account",
+                                tint = ZestInk2,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = "${design.name} · ${if (activeCardMode == ShareCardMode.BUSINESS) "Business" else "Personal"} Card",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ZestInk2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                LiquidGlassButton(
+                    text = "Edit",
+                    icon = Icons.Outlined.Edit,
+                    onClick = { showEditSheet = true },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = ZestInk,
+                    testTag = "profile_edit_btn"
+                )
             }
         }
 
@@ -353,7 +401,7 @@ fun ProfileScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Dual slidable, flippable cards hero
+            // Dual slidable, flippable cards hero with floating glass Share hook at end of card toggle row
             item {
                 DualSlidableCardsPager(
                     profile = profile,
@@ -364,85 +412,31 @@ fun ProfileScreen(
                     logoBitmap = logoBitmap,
                     eventTag = cardEventTag,
                     activeProjectName = activeProjectName,
-                    onActiveCardChanged = { activeCardMode = it }
-                )
-            }
-
-            // Sharing actions card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = ZestSurface,
-                    border = BorderStroke(1.dp, ZestLine),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Share your card",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ZestInk
+                    onActiveCardChanged = { activeCardMode = it },
+                    onShareNfc = { mode ->
+                        activeCardMode = mode
+                        showNfcSheet = true
+                    },
+                    onShareQr = { mode ->
+                        activeCardMode = mode
+                        showQrDialog = true
+                    },
+                    onSharePng = { mode ->
+                        activeCardMode = mode
+                        showPngDialog = true
+                    },
+                    onShareVCard = { mode ->
+                        activeCardMode = mode
+                        showVCardDialog = true
+                    },
+                    onShareText = { mode ->
+                        activeCardMode = mode
+                        CardExportHelper.shareText(
+                            context,
+                            CardExportHelper.buildShareText(profile)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ShareActionTile(
-                                label = "NFC Tap",
-                                icon = Icons.Outlined.Nfc,
-                                containerColor = ZestPrimarySoft,
-                                contentColor = ZestPrimary,
-                                modifier = Modifier.weight(1f).testTag("profile_share_nfc_btn"),
-                                onClick = { showNfcSheet = true }
-                            )
-                            ShareActionTile(
-                                label = "QR Code",
-                                icon = Icons.Outlined.QrCode2,
-                                containerColor = ZestTertiarySoft,
-                                contentColor = ZestTertiary,
-                                modifier = Modifier.weight(1f).testTag("profile_share_qr_btn"),
-                                onClick = { showQrDialog = true }
-                            )
-                            ShareActionTile(
-                                label = "HD PNG",
-                                icon = Icons.Outlined.Image,
-                                containerColor = ZestSecondarySoft,
-                                contentColor = ZestSecondary,
-                                modifier = Modifier.weight(1f).testTag("profile_share_png_btn"),
-                                onClick = { showPngDialog = true }
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ShareActionTile(
-                                label = "vCard (.vcf)",
-                                icon = Icons.Outlined.ContactPage,
-                                containerColor = ZestSuccessSoft,
-                                contentColor = ZestSuccess,
-                                modifier = Modifier.weight(1f).testTag("profile_share_vcard_btn"),
-                                onClick = { showVCardDialog = true }
-                            )
-                            ShareActionTile(
-                                label = "Share Sheet",
-                                icon = Icons.Outlined.Share,
-                                containerColor = ZestSurface2,
-                                contentColor = ZestInk,
-                                modifier = Modifier.weight(1f).testTag("profile_share_text_btn"),
-                                onClick = {
-                                    CardExportHelper.shareText(
-                                        context,
-                                        CardExportHelper.buildShareText(profile)
-                                    )
-                                }
-                            )
-                        }
                     }
-                }
+                )
             }
 
             // 12-design picker + card toggles
@@ -1007,6 +1001,43 @@ fun ProfileScreen(
                                 Text("Lock & Test Biometrics Now")
                             }
                         }
+                        HorizontalDivider(color = ZestLine)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onOpenDeviceSetup() }
+                                .padding(vertical = 8.dp)
+                                .testTag("profile_nfc_biometrics_setup_btn"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Security, contentDescription = null, tint = ZestPrimary, modifier = Modifier.size(20.dp))
+                                Column {
+                                    Text(
+                                        text = "NFC & Biometrics Setup",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ZestInk
+                                    )
+                                    Text(
+                                        text = if (nfcAlwaysReady) "Always-Ready NFC on · Face & Fingerprint check"
+                                        else "Configure Always-Ready NFC, Face & Fingerprint",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ZestInk2
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = onOpenDeviceSetup,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("Setup") }
+                        }
                     }
                 }
             }
@@ -1081,6 +1112,7 @@ fun ProfileScreen(
     if (showQrDialog) {
         QrFullscreenDialog(
             profile = profile,
+            activeCardMode = activeCardMode,
             onDismiss = { showQrDialog = false }
         )
     }
@@ -1165,7 +1197,10 @@ fun ProfileScreen(
                 Button(
                     onClick = {
                         showVCardDialog = false
-                        val res = CardExportHelper.shareVCardViaProvider(context, CardExportHelper.buildVCard(profile))
+                        val res = CardExportHelper.shareVCardViaProvider(
+                            context,
+                            NfcCardHelper.buildCardVCard(profile, activeCardMode)
+                        )
                         if (res.isFailure) onShowMessage("Unable to share vCard")
                     },
                     shape = RoundedCornerShape(50),
@@ -1207,60 +1242,251 @@ fun ProfileScreen(
             onDismiss = { showNfcSheet = false }
         )
     }
+    val cropBmp = pendingCropBitmap
+    val cropTarget = pendingCropTarget
+    if (cropBmp != null && cropTarget != null) {
+        ImageCropEditorDialog(
+            title = if (cropTarget == "company_logo") "Crop Company Logo" else "Crop Founder Photo",
+            sourceBitmap = cropBmp,
+            saving = savingCroppedImage,
+            onApply = { transform ->
+                savingCroppedImage = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        CardAssetHelper.applyTransformAndSave(
+                            context = context,
+                            sourceBitmap = cropBmp,
+                            transform = transform,
+                            fileName = cropTarget,
+                            hdDimensionPx = 1024
+                        )
+                    }
+                    savingCroppedImage = false
+                    pendingCropBitmap = null
+                    pendingCropTarget = null
+                    cropBmp.recycle()
+                    res.onSuccess { processed ->
+                        if (cropTarget == "company_logo") {
+                            onUpdateCompanyLogoAsset(processed.localHdPath, processed.cloudThumbBase64)
+                            onShowMessage("Company logo cropped & synced")
+                        } else {
+                            onUpdateFounderAvatarAsset(processed.localHdPath, processed.cloudThumbBase64)
+                            onShowMessage("Founder photo cropped & synced")
+                        }
+                    }.onFailure {
+                        onShowMessage("Couldn't save cropped image")
+                    }
+                }
+            },
+            onDismiss = {
+                pendingCropBitmap = null
+                pendingCropTarget = null
+                cropBmp.recycle()
+            }
+        )
+    }
+
+    if (showAccountSwitcher) {
+        AccountSwitcherBottomSheet(
+            savedAccounts = savedAccounts,
+            currentUserId = currentUserId,
+            activeName = profile.fullName.ifBlank { userEmail.substringBefore("@").ifBlank { "Founder" } },
+            activeEmail = userEmail,
+            activeAvatarBitmap = avatarBitmap,
+            onSwitchOrAdd = {
+                showAccountSwitcher = false
+                onSwitchAccount()
+            },
+            onRemoveAccount = onRemoveSavedAccount,
+            onDismiss = { showAccountSwitcher = false }
+        )
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ShareActionTile(
-    label: String,
-    icon: ImageVector,
-    containerColor: Color,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+private fun AccountSwitcherBottomSheet(
+    savedAccounts: List<SavedAccountSummary>,
+    currentUserId: String,
+    activeName: String,
+    activeEmail: String,
+    activeAvatarBitmap: Bitmap?,
+    onSwitchOrAdd: () -> Unit,
+    onRemoveAccount: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val motion = rememberTactileInteraction(
-        interactionSource = interactionSource,
-        hoverScale = 1.03f,
-        pressedScale = 0.945f,
-        idleElevation = 0.dp,
-        hoverElevation = 6.dp,
-        pressedElevation = 0.dp
-    )
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .heightIn(min = 68.dp)
-            .hoverable(interactionSource)
-            .graphicsLayer {
-                scaleX = motion.scale
-                scaleY = motion.scale
-            },
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        shadowElevation = motion.elevation
+    val displayAccounts = remember(savedAccounts, currentUserId, activeName, activeEmail) {
+        val base = savedAccounts.toMutableList()
+        if (currentUserId.isNotBlank() && base.none { it.uid == currentUserId }) {
+            base.add(
+                0,
+                SavedAccountSummary(
+                    uid = currentUserId,
+                    displayName = activeName,
+                    email = activeEmail
+                )
+            )
+        }
+        base.take(PreferencesManager.MAX_SAVED_ACCOUNTS)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = Modifier.testTag("account_switcher_sheet")
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier.size(22.dp)
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = ZestInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Founder Accounts",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ZestInk
+                    )
+                    Text(
+                        text = "Saves up to ${PreferencesManager.MAX_SAVED_ACCOUNTS} Google accounts on this device",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZestInk2
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close account switcher")
+                }
+            }
+
+            displayAccounts.forEach { account ->
+                val isActive = account.uid == currentUserId
+                val thumbBmp = remember(account.avatarThumbB64, isActive, activeAvatarBitmap) {
+                    if (isActive && activeAvatarBitmap != null) {
+                        activeAvatarBitmap
+                    } else if (account.avatarThumbB64.isNotBlank()) {
+                        runCatching {
+                            val bytes = Base64.decode(account.avatarThumbB64, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                    } else null
+                }
+                val initials = account.displayName.trim().split(Regex("\\s+"))
+                    .filter { it.isNotEmpty() }
+                    .take(2)
+                    .map { it.first().uppercaseChar() }
+                    .joinToString("")
+                    .ifEmpty { "F" }
+
+                Surface(
+                    onClick = { if (!isActive) onSwitchOrAdd() },
+                    shape = RoundedCornerShape(18.dp),
+                    color = if (isActive) ZestPrimarySoft else ZestSurface2,
+                    border = BorderStroke(1.dp, if (isActive) ZestPrimary else ZestLine),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("saved_account_row_${if (isActive) "active" else "other"}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(percent = 30))
+                                .background(if (isActive) ZestPrimary.copy(alpha = 0.2f) else ZestSurface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (thumbBmp != null) {
+                                Image(
+                                    bitmap = thumbBmp.asImageBitmap(),
+                                    contentDescription = account.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    text = initials,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ZestPrimary
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = account.displayName.ifBlank { "Founder" },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = ZestInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = account.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ZestInk2,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isActive) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = ZestSuccessSoft
+                            ) {
+                                Text(
+                                    text = "Active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ZestSuccess,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { onRemoveAccount(account.uid) },
+                                modifier = Modifier.testTag("remove_saved_account_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove saved account",
+                                    tint = ZestDanger
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onSwitchOrAdd,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("switch_google_account_btn")
+            ) {
+                Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (displayAccounts.size < PreferencesManager.MAX_SAVED_ACCOUNTS) "Switch / Add 2nd Google Account"
+                    else "Switch Google Account"
+                )
+            }
         }
     }
 }
@@ -1295,12 +1521,22 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun QrFullscreenDialog(
     profile: FounderProfile,
+    activeCardMode: ShareCardMode,
     onDismiss: () -> Unit
 ) {
     var modeIndex by remember { mutableIntStateOf(0) } // 0 = Pitch Deck/Web, 1 = Full vCard
-    val payload = remember(profile, modeIndex) {
-        if (modeIndex == 0) CardExportHelper.primaryQrPayload(profile)
-        else CardExportHelper.buildVCard(profile)
+    val payload = remember(profile, activeCardMode, modeIndex) {
+        if (modeIndex == 0) {
+            val link = if (activeCardMode == ShareCardMode.BUSINESS) {
+                profile.websiteUrl.trim().ifEmpty { profile.pitchDeckUrl.trim() }
+            } else {
+                profile.pitchDeckUrl.trim().ifEmpty { profile.websiteUrl.trim() }
+            }
+            if (link.isNotEmpty()) CardExportHelper.normalizeUrl(link)
+            else CardExportHelper.primaryQrPayload(profile)
+        } else {
+            NfcCardHelper.buildCardVCard(profile, activeCardMode)
+        }
     }
     val qrBitmap = remember(payload) {
         runCatching {
@@ -1456,7 +1692,10 @@ private fun NfcStudioSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1714,7 +1953,10 @@ private fun EditProfileSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier

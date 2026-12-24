@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.formatFriendlyAiError
 import com.example.data.AdvisorMessage
 import com.example.data.AdvisorMode
 import com.example.data.AdvisorRole
 import com.example.data.AiInvestorMatch
+import com.example.data.SavedAccountSummary
 import com.example.data.AiRepository
 import com.example.data.AnalyticsEngine
 import com.example.data.AsyncUiState
@@ -951,6 +953,10 @@ class PitchFlowViewModel(
         notify("Unresponsive alert check set to every ${hours}h")
     }
     fun updateAppLockEnabled(enabled: Boolean) = viewModelScope.launch { prefsManager.updateAppLockEnabled(enabled) }
+    fun updateNfcAlwaysReady(enabled: Boolean) = viewModelScope.launch { prefsManager.updateNfcAlwaysReady(enabled) }
+    fun markDevicePermissionsPrompted() = viewModelScope.launch { prefsManager.markDevicePermissionsPrompted() }
+    fun saveAccountSummary(account: SavedAccountSummary) = viewModelScope.launch { prefsManager.upsertSavedAccount(account) }
+    fun removeSavedAccount(uid: String) = viewModelScope.launch { prefsManager.removeSavedAccount(uid) }
     fun updateThemeMode(mode: String) = viewModelScope.launch { prefsManager.updateThemeMode(mode) }
     fun updateCardCustomAccentHex(hex: String) = viewModelScope.launch { prefsManager.updateCardCustomAccentHex(hex) }
     fun updateCardEventTag(tag: String) = viewModelScope.launch { prefsManager.updateCardEventTag(tag) }
@@ -1066,6 +1072,25 @@ class PitchFlowViewModel(
     }
 
     // --- Live Gmail OAuth Sync ---
+    fun connectGmailWithAuthorizedToken(accessToken: String, expectedEmail: String) {
+        val clean = accessToken.trim()
+        if (clean.isBlank()) {
+            notify("Google did not return a Gmail access token.")
+            return
+        }
+        viewModelScope.launch {
+            _gmailSyncing.value = true
+            val resolvedEmail = GmailService.fetchProfileEmail(clean).getOrElse { expectedEmail.trim() }
+            val finalEmail = resolvedEmail.ifBlank { expectedEmail.trim() }
+            prefsManager.updateGmailSession(clean, finalEmail)
+            profile.value?.let { prof ->
+                repository.upsertProfile(prof.copy(gmailConnected = true, gmailEmail = finalEmail))
+            }
+            notify("Connected Gmail: ${finalEmail.ifBlank { "Google Account" }}")
+            syncGmailInboxInternal(clean)
+        }
+    }
+
     fun connectGmailWithToken(accessToken: String) {
         val clean = accessToken.trim()
         if (clean.isBlank()) {
@@ -1332,7 +1357,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Autopilot audit failed", e)
-                _autopilotAuditState.value = AsyncUiState.Error(e.localizedMessage ?: "Autopilot audit failed.")
+                _autopilotAuditState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Autopilot audit failed."))
             }
         }
     }
@@ -1374,7 +1399,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Investor matching failed", e)
-                _matchState.value = AsyncUiState.Error(e.localizedMessage ?: "Investor matching failed. Please try again.")
+                _matchState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Investor matching failed. Please try again."))
             }
         }
     }
@@ -1389,7 +1414,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Template draft failed", e)
-                _draftTemplateState.value = AsyncUiState.Error(e.localizedMessage ?: "Failed to draft email template.")
+                _draftTemplateState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Failed to draft email template."))
             }
         }
     }
@@ -1411,7 +1436,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Briefing generation failed", e)
-                _briefingState.value = AsyncUiState.Error(e.localizedMessage ?: "Failed to generate daily briefing.")
+                _briefingState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Failed to generate daily briefing."))
             }
         }
     }
@@ -1434,7 +1459,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Pre-call brief failed", e)
-                _preCallBriefState.value = AsyncUiState.Error(e.localizedMessage ?: "Failed to generate brief.")
+                _preCallBriefState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Failed to generate brief."))
             }
         }
     }
@@ -1479,7 +1504,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Advisor chat failed", e)
-                _chatStreamingState.value = AsyncUiState.Error(e.localizedMessage ?: "AI advisor failed to respond.")
+                _chatStreamingState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "AI advisor failed to respond."))
             }
         }
     }

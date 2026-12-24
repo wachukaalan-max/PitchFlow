@@ -92,6 +92,7 @@ import com.example.data.safeCommitmentStatus
 import com.example.data.safeResponseStatus
 import com.example.data.safeTaskPriority
 import com.example.ui.components.FollowUpTaskRow
+import com.example.ui.components.LiquidGlassSheetDefaults
 import com.example.ui.components.ScheduleFollowUpSheet
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestEmptyState
@@ -1147,7 +1148,9 @@ private fun StageManagerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -1224,7 +1227,9 @@ private fun MergeDuplicatesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = ZestSurface,
+        containerColor = LiquidGlassSheetDefaults.containerColor(),
+        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
+        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
