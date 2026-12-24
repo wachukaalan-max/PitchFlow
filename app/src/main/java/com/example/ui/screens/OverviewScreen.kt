@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +35,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -418,8 +424,9 @@ fun OverviewScreen(
             }
         }
 
-        // Weekly Outreach Momentum Bar Chart (Custom Compose Canvas)
+        // Weekly Outreach Momentum Bar Chart (interactive Compose Canvas)
         item {
+            var selectedWeekIndex by remember(analytics.weeklyMomentum) { mutableIntStateOf(-1) }
             ZestCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -428,7 +435,11 @@ fun OverviewScreen(
                 ) {
                     Column {
                         Text("Weekly Outreach Momentum", style = MaterialTheme.typography.titleMedium, color = ZestInk)
-                        Text("Emails sent vs. replies logged (6 weeks)", style = MaterialTheme.typography.bodySmall, color = ZestInk2)
+                        Text(
+                            if (selectedWeekIndex in analytics.weeklyMomentum.indices) "Selected: ${analytics.weeklyMomentum[selectedWeekIndex].weekLabel}" else "Emails sent vs. replies logged · tap a week",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZestInk2
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         LegendDot(ZestPrimary, "Sent")
@@ -466,14 +477,34 @@ fun OverviewScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    analytics.weeklyMomentum.forEach { pt ->
+                    analytics.weeklyMomentum.forEachIndexed { idx, pt ->
                         Text(
                             text = pt.weekLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = ZestInk2,
                             modifier = Modifier.weight(1f),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            fontWeight = if (selectedWeekIndex == idx) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selectedWeekIndex == idx) ZestPrimary else ZestInk2
                         )
+                    }
+                }
+                if (selectedWeekIndex in analytics.weeklyMomentum.indices) {
+                    val point = analytics.weeklyMomentum[selectedWeekIndex]
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        color = ZestPrimarySoft.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(point.weekLabel, color = ZestInk, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text("${point.sentCount} sent · ${point.replyCount} replies", color = ZestInk2, style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
