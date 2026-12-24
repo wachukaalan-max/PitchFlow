@@ -53,8 +53,13 @@ class PitchFlowHostApduService : HostApduService() {
     }
 
     private fun ndefFile(): ByteArray {
-        val vcard = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_VCARD, null)
-            ?: return byteArrayOf(0, 0)
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
+        if (expiresAt == 0L || System.currentTimeMillis() > expiresAt) {
+            prefs.edit().remove(KEY_VCARD).remove(KEY_EXPIRES_AT).apply()
+            return byteArrayOf(0, 0)
+        }
+        val vcard = prefs.getString(KEY_VCARD, null) ?: return byteArrayOf(0, 0)
         val ndef = android.nfc.NdefMessage(
             arrayOf(android.nfc.NdefRecord.createMime("text/vcard", vcard.toByteArray(Charsets.UTF_8)))
         ).toByteArray()
@@ -65,6 +70,7 @@ class PitchFlowHostApduService : HostApduService() {
     companion object {
         const val PREFS = "pitchflow_nfc_hce"
         const val KEY_VCARD = "active_vcard"
+        const val KEY_EXPIRES_AT = "active_vcard_expires_at"
         private const val FILE_NONE = -1
         private const val FILE_CC = 0xE103
         private const val FILE_NDEF = 0xE104
