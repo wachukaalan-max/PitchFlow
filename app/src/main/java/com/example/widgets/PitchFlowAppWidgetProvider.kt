@@ -1,5 +1,7 @@
 package com.example.widgets
 
+import com.novyra.R
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
