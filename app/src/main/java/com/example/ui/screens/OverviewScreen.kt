@@ -452,11 +452,27 @@ fun OverviewScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(120.dp)
+                        .pointerInput(analytics.weeklyMomentum.size) {
+                            detectTapGestures { tap ->
+                                if (analytics.weeklyMomentum.isNotEmpty()) {
+                                    val slot = size.width / analytics.weeklyMomentum.size
+                                    selectedWeekIndex = (tap.x / slot).toInt().coerceIn(0, analytics.weeklyMomentum.lastIndex)
+                                }
+                            }
+                        }
                 ) {
                     val slotW = size.width / analytics.weeklyMomentum.size.coerceAtLeast(1)
                     val barW = (slotW * 0.28f).coerceAtLeast(8.dp.toPx())
                     val gap = 4.dp.toPx()
                     val baseY = size.height
+                    if (selectedWeekIndex in analytics.weeklyMomentum.indices) {
+                        drawRoundRect(
+                            color = ZestPrimary.copy(alpha = 0.09f),
+                            topLeft = Offset(selectedWeekIndex * slotW + 2.dp.toPx(), 0f),
+                            size = Size(slotW - 4.dp.toPx(), size.height),
+                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
+                        )
+                    }
                     analytics.weeklyMomentum.forEachIndexed { idx, pt ->
                         val cx = idx * slotW + slotW / 2f
                         val sentH = (pt.sentCount.toFloat() / maxBar) * (size.height - 8.dp.toPx())
@@ -481,11 +497,10 @@ fun OverviewScreen(
                         Text(
                             text = pt.weekLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ZestInk2,
+                            color = if (selectedWeekIndex == idx) ZestPrimary else ZestInk2,
                             modifier = Modifier.weight(1f),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            fontWeight = if (selectedWeekIndex == idx) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selectedWeekIndex == idx) ZestPrimary else ZestInk2
+                            fontWeight = if (selectedWeekIndex == idx) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
