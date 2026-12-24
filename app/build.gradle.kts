@@ -9,7 +9,7 @@ plugins {
 }
 
 android {
-  namespace = "com.novyra"
+  namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {

@@ -1,6 +1,6 @@
 package com.example.data
 
-import com.novyra.R
+import com.example.R
 
 import android.content.Context
 import android.content.Intent

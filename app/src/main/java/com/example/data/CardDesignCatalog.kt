@@ -2,7 +2,7 @@ package com.example.data
 
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
-import com.novyra.R
+import com.example.R
 
 enum class CardLayoutVariant {
     IMAGE_BACKDROP,

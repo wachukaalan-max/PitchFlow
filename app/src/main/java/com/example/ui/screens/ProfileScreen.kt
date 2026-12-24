@@ -236,14 +236,6 @@ fun ProfileScreen(
         }
     }
 
-    // Publish only the card explicitly selected for phone-to-phone sharing.
-    DisposableEffect(modeIndex, profile, activeCardMode, availability, hceSupported) {
-        if (modeIndex == 2 && availability == NfcAvailability.AVAILABLE_ENABLED && hceSupported && profile.nfcChipEnabled) {
-            NfcCardHelper.publishForHostCardEmulation(context, profile, activeCardMode)
-        }
-        onDispose { NfcCardHelper.clearHostCardEmulationPayload(context) }
-    }
-
     var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var pendingCropTarget by remember { mutableStateOf<String?>(null) } // "founder_avatar" | "company_logo"
     var savingCroppedImage by remember { mutableStateOf(false) }
@@ -1696,6 +1688,14 @@ private fun NfcStudioSheet(
         } else {
             onDispose {}
         }
+    }
+
+    // Publish only the card explicitly selected for phone-to-phone sharing.
+    DisposableEffect(modeIndex, profile, activeCardMode, availability, hceSupported) {
+        if (modeIndex == 2 && availability == NfcAvailability.AVAILABLE_ENABLED && hceSupported && profile.nfcChipEnabled) {
+            NfcCardHelper.publishForHostCardEmulation(context, profile, activeCardMode)
+        }
+        onDispose { NfcCardHelper.clearHostCardEmulationPayload(context) }
     }
 
     ModalBottomSheet(
