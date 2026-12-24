@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -498,7 +499,7 @@ fun OverviewScreen(
                             text = pt.weekLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selectedWeekIndex == idx) ZestPrimary else ZestInk2,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).clickable { selectedWeekIndex = idx }.padding(vertical = 8.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             fontWeight = if (selectedWeekIndex == idx) FontWeight.Bold else FontWeight.Normal
                         )
