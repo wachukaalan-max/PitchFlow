@@ -29,6 +29,7 @@ object NotificationHelper {
     const val EXTRA_INVESTOR_NAME = "investor_name"
     const val EXTRA_PRIORITY = "task_priority"
     const val EXTRA_DUE_EPOCH_MS = "due_epoch_ms"
+    const val EXTRA_OWNER_UID = "owner_uid"
 
     const val ACTION_MARK_DONE = "com.example.pitchflow.ACTION_MARK_DONE"
     const val ACTION_SNOOZE_1D = "com.example.pitchflow.ACTION_SNOOZE_1D"
@@ -229,5 +230,9 @@ object NotificationHelper {
 
     fun cancelTaskNotification(context: Context, taskId: String) {
         NotificationManagerCompat.from(context).cancel(notificationIdForTask(taskId))
+    }
+
+    fun cancelAll(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancelAll() }
     }
 }

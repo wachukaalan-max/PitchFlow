@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
+import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -13,36 +14,48 @@ private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
 private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 @Volatile
 var appCheckDebugTokenConfigured: Boolean = false
     private set
 
+@Volatile
+private var appCheckInstalled: Boolean = false
+
 fun isRecaptchaSiteKeyConfigured(context: Context): Boolean {
-    val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-    if (resId == 0) return false
-    val siteKey = context.getString(resId)
-    return siteKey.isNotBlank() && siteKey != "recaptcha-site-key-pending-publish"
+    return runCatching {
+        val siteKey = context.getString(R.string.recaptcha_site_key).trim()
+        siteKey.isNotBlank() && siteKey != "recaptcha-site-key-pending-publish"
+    }.getOrDefault(false)
 }
 
 /**
  * Formats an authentic, actionable message when Firebase App Check rejects an AI call
- * (especially common on sideloaded debug APKs launched outside the streaming emulator).
+ * while preserving the concise underlying cause so release issues can be diagnosed quickly.
  */
 fun formatFriendlyAiError(rawMessage: String?): String {
     val msg = rawMessage.orEmpty().trim()
     val lower = msg.lowercase()
+    val isAppCheckFailure = "app check" in lower && (
+        "token is invalid" in lower ||
+            "403" in lower ||
+            "attestation" in lower ||
+            "placeholder" in lower ||
+            "too many attempts" in lower ||
+            "unauthenticated" in lower ||
+            "permission" in lower
+        )
     return when {
-        "app check" in lower && ("token is invalid" in lower || "403" in lower || "attestation" in lower) -> {
+        isAppCheckFailure -> {
+            val detail = msg.take(180)
             if (BuildConfig.DEBUG) {
-                "Firebase App Check rejected this debug build's token. On a personal phone, either register this device's App Check debug token in Firebase or install the release build (which uses reCAPTCHA Enterprise)."
+                "Firebase App Check rejected this debug build's token. Register this device's debug token in Firebase or use a signed release build. ($detail)"
             } else {
-                "Firebase App Check verification failed for this release build. Please ensure Google Play services are up to date and retry."
+                "Firebase App Check verification failed for this release build. Re-provision Firebase App Check for this release certificate and ensure Play services are updated. ($detail)"
             }
         }
         "403" in lower && "permission" in lower ->
-            "Access denied by Firebase AI Logic. Check that App Check is valid and retry."
+            "Access denied by Firebase AI Logic. Check that App Check is valid and retry. (${msg.take(160)})"
         msg.isNotBlank() -> msg
         else -> "AI request failed. Please try again."
     }
@@ -50,13 +63,14 @@ fun formatFriendlyAiError(rawMessage: String?): String {
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val appContext = context.applicationContext ?: context
+        if (FirebaseApp.getApps(appContext).isEmpty()) {
+            FirebaseApp.initializeApp(appContext)
         }
 
         if (BuildConfig.DEBUG) {
             val persistenceKey = FirebaseApp.getInstance().persistenceKey
-            val prefs = context.getSharedPreferences(
+            val prefs = appContext.getSharedPreferences(
                 "$DEBUG_STORE_PREFIX$persistenceKey",
                 Context.MODE_PRIVATE
             )
@@ -80,24 +94,27 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 }
             }
 
-            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-            Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            if (!appCheckInstalled) {
+                FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                    DebugAppCheckProviderFactory.getInstance()
+                )
+                appCheckInstalled = true
+                Log.d(TAG, "DebugAppCheckProviderFactory installed.")
+            }
         } else {
-            val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
-            if (resId != 0) {
-                val siteKey = context.getString(resId)
+            if (!appCheckInstalled) {
+                val siteKey = runCatching {
+                    appContext.getString(R.string.recaptcha_site_key).trim()
+                }.getOrDefault("")
                 if (siteKey.isNotBlank() && siteKey != "recaptcha-site-key-pending-publish") {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
-                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
+                    appCheckInstalled = true
+                    Log.d(TAG, "RecaptchaAppCheckProviderFactory installed for ${appContext.packageName}.")
                 } else {
-                    Log.e(TAG, "recaptcha_site_key resource string is blank or pending publish.")
+                    Log.e(TAG, "recaptcha_site_key is blank or pending publish for ${appContext.packageName}.")
                 }
-            } else {
-                Log.e(TAG, "recaptcha_site_key string resource not found in package.")
             }
         }
     } catch (e: Exception) {

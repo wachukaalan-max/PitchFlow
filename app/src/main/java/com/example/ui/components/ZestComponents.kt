@@ -193,16 +193,34 @@ fun ZestPillButton(
     contentColor: Color = Color.White,
     testTag: String? = null
 ) {
-    LiquidGlassButton(
-        text = text,
+    Button(
         onClick = onClick,
-        modifier = modifier,
-        icon = icon,
         enabled = enabled,
-        containerColor = containerColor,
-        contentColor = contentColor,
-        testTag = testTag
-    )
+        shape = RoundedCornerShape(50),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            disabledContainerColor = ZestSurface2,
+            disabledContentColor = ZestInk2
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -214,16 +232,32 @@ fun ZestOutlinedPillButton(
     enabled: Boolean = true,
     testTag: String? = null
 ) {
-    LiquidGlassButton(
-        text = text,
+    OutlinedButton(
         onClick = onClick,
-        modifier = modifier,
-        icon = icon,
         enabled = enabled,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = ZestInk,
-        testTag = testTag
-    )
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, ZestLine),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = ZestSurface,
+            contentColor = ZestInk
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -234,20 +268,23 @@ fun ZestFilterPill(
     modifier: Modifier = Modifier,
     testTag: String? = null
 ) {
-    LiquidGlassPillSurface(
+    Surface(
         onClick = onClick,
-        selected = selected,
-        accent = ZestPrimary,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        modifier = modifier,
-        testTag = testTag
+        shape = RoundedCornerShape(50),
+        color = if (selected) ZestPrimarySoft else ZestSurface2,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ZestInk,
+        border = BorderStroke(1.dp, if (selected) ZestPrimary else ZestLine),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else ZestInk,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
         )
     }
 }

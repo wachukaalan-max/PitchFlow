@@ -100,7 +100,9 @@ import com.example.data.ProjectFrameStyle
 import com.example.data.ShareCardMode
 import com.example.ui.theme.ZestInk
 import com.example.ui.theme.ZestInk2
+import com.example.ui.theme.ZestLine
 import com.example.ui.theme.ZestPrimary
+import com.example.ui.theme.ZestSurface
 
 @Composable
 fun DualSlidableCardsPager(
@@ -784,19 +786,19 @@ private fun FloatingGlassShareHookPopover(
     val density = LocalDensity.current
     val yOffsetPx = with(density) { 44.dp.roundToPx() }
     val xOffsetPx = with(density) { (-6).dp.roundToPx() }
-    val glassBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.18f)
-    val glassBorder = Color.White.copy(alpha = 0.28f)
+    val popoverBg = ZestSurface
+    val popoverBorder = ZestLine
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
     val popScale by animateFloatAsState(
         targetValue = if (revealed) 1f else 0.82f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-        label = "share_glass_scale"
+        label = "share_popover_scale"
     )
     val popAlpha by animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
-        label = "share_glass_alpha"
+        label = "share_popover_alpha"
     )
 
     Popup(
@@ -816,7 +818,7 @@ private fun FloatingGlassShareHookPopover(
                     alpha = popAlpha
                 }
         ) {
-            // Curved liquid glass hook / tail pointing straight up into the Share icon
+            // Solid M3 pointer tail aligned beneath the Share icon
             Canvas(
                 modifier = Modifier
                     .padding(end = 18.dp)
@@ -828,39 +830,36 @@ private fun FloatingGlassShareHookPopover(
                     quadraticTo(size.width * 0.58f, size.height * 0.35f, size.width, size.height)
                     close()
                 }
-                drawPath(path = path, color = glassBg)
+                drawPath(path = path, color = popoverBg)
                 drawLine(
-                    color = glassBorder,
+                    color = popoverBorder,
                     start = Offset(0f, size.height),
                     end = Offset(size.width / 2f, 0f),
                     strokeWidth = 1.dp.toPx()
                 )
                 drawLine(
-                    color = glassBorder,
+                    color = popoverBorder,
                     start = Offset(size.width / 2f, 0f),
                     end = Offset(size.width, size.height),
                     strokeWidth = 1.dp.toPx()
                 )
             }
 
-            Column(
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = popoverBg,
+                border = BorderStroke(1.dp, popoverBorder),
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlassSurface(
-                        shape = RoundedCornerShape(24.dp),
-                        tint = MaterialTheme.colorScheme.surface,
-                        accent = ZestPrimary,
-                        alpha = 0.20f,
-                        borderWidth = 1.dp,
-                        strongRim = true,
-                        animateSheen = true,
-                        sheenAlpha = 0.14f,
-                        elevation = 20.dp
-                    )
-                    .padding(vertical = 8.dp, horizontal = 8.dp)
-                    .testTag("floating_glass_share_popover"),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                    .testTag("floating_glass_share_popover")
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp, horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                 Text(
                     text = cardTitle,
                     style = MaterialTheme.typography.labelSmall,
@@ -898,6 +897,7 @@ private fun FloatingGlassShareHookPopover(
                     testTag = "glass_share_text_btn",
                     onClick = onShareText
                 )
+                }
             }
         }
     }

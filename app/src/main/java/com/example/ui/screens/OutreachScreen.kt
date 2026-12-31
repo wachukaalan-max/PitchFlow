@@ -91,7 +91,7 @@ import com.example.data.Project
 import com.example.data.ResponseStatus
 import com.example.data.safeDeliveryStatus
 import com.example.data.safeResponseStatus
-import com.example.ui.components.LiquidGlassSheetDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestEmptyState
 import com.example.ui.components.ZestFilterPill
@@ -960,9 +960,9 @@ fun OutreachScreen(
                 onClearGmailReplyState()
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = LiquidGlassSheetDefaults.containerColor(),
-            scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-            dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+            containerColor = ZestSurface,
+            scrimColor = BottomSheetDefaults.ScrimColor,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(
@@ -1033,9 +1033,9 @@ private fun PersonalizedSendQueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LiquidGlassSheetDefaults.containerColor(),
-        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        containerColor = ZestSurface,
+        scrimColor = BottomSheetDefaults.ScrimColor,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

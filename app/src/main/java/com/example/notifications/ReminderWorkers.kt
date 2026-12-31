@@ -33,12 +33,16 @@ class FollowUpReminderWorker(
 
         if (taskId.isBlank() || title.isBlank()) return Result.success()
 
-        val prefs = PreferencesManager(applicationContext).preferences.first()
+        val ownerUid = inputData.getString(NotificationHelper.EXTRA_OWNER_UID).orEmpty()
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) return Result.success()
+        if (ownerUid.isNotBlank() && ownerUid != uid) return Result.success()
+
+        val prefs = PreferencesManager(applicationContext, uid).preferences.first()
         if (!prefs.notificationsEnabled) return Result.success()
 
         // Double-check completion state in Firestore if signed in so we don't nag done tasks
-        val uid = Firebase.auth.currentUser?.uid
-        if (!uid.isNullOrBlank()) {
+        if (uid.isNotBlank()) {
             runCatching {
                 val db = FirebaseFirestore.getInstance(applicationContext.getString(R.string.firestore_database_id))
                 val snap = db.collection("users").document(uid).collection("tasks").document(taskId).get().await()
@@ -82,11 +86,11 @@ class UnresponsiveScanWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val prefs = PreferencesManager(applicationContext).preferences.first()
+        val uid = Firebase.auth.currentUser?.uid ?: return Result.success()
+        val prefs = PreferencesManager(applicationContext, uid).preferences.first()
         if (!prefs.notificationsEnabled) return Result.success()
         if (prefs.quietHoursEnabled && NotificationHelper.isWithinQuietHours()) return Result.success()
 
-        val uid = Firebase.auth.currentUser?.uid ?: return Result.success()
         return runCatching {
             val db = FirebaseFirestore.getInstance(applicationContext.getString(R.string.firestore_database_id))
             val projects = db.collection("users").document(uid).collection("projects").get().await()

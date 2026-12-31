@@ -112,26 +112,19 @@ import com.example.ui.components.ZestPillButton
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.core.findActivity
 import com.example.ui.components.DevicePermissionsSetupSheet
 import com.example.ui.components.FloatingAiCoachOverlay
-import com.example.ui.components.LiquidGlassIconButton
-import com.example.ui.components.LiquidGlassPillSurface
-import com.example.ui.components.LiquidGlassPlatformBar
 import com.example.ui.components.ZestToastHost
-import com.example.ui.components.liquidGlassRimBrush
-import com.example.ui.components.liquidGlassSurface
-import com.example.ui.components.rememberLiquidBackdropBlur
 import com.example.data.CardAssetHelper
 import com.example.data.FounderPreferences
 import com.example.data.FounderProfile
@@ -293,7 +286,7 @@ private fun PitchFlowWorkspace(
                     appContext = context.applicationContext,
                     repository = PitchFlowRepository(context),
                     aiRepository = AiRepository(),
-                    prefsManager = PreferencesManager(context.applicationContext)
+                    prefsManager = PreferencesManager(context.applicationContext, currentUserId)
                 )
             }
         }
@@ -552,7 +545,7 @@ private fun PitchFlowWorkspace(
                     },
                     onSignOut = {
                         showProfileScreen = false
-                        signOutUser(credentialManager, scope)
+                        signOutUser(credentialManager, scope, context)
                     },
                     onShowMessage = { vm.notify(it) },
                     appLockEnabled = preferences.appLockEnabled,
@@ -586,7 +579,7 @@ private fun PitchFlowWorkspace(
                     onOpenDeviceSetup = { showDeviceSetupSheet = true },
                     onSwitchAccount = {
                         showProfileScreen = false
-                        signOutUser(credentialManager, scope)
+                        signOutUser(credentialManager, scope, context)
                     },
                     onRemoveSavedAccount = { uid ->
                         vm.removeSavedAccount(uid)
@@ -645,23 +638,11 @@ private fun PitchFlowWorkspace(
         else workspace.tasks.filter { it.projectId == scopedProjectId }
     }
 
-    val backdropBlur = rememberLiquidBackdropBlur(isOpen = showAiCoach || showProjectSwitcher)
-
     Box(modifier = Modifier.fillMaxSize().background(ZestBackground)) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ZestBackground)
-                .then(
-                    if (backdropBlur > 0.dp) {
-                        Modifier.blur(
-                            radius = backdropBlur,
-                            edgeTreatment = BlurredEdgeTreatment.Rectangle
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
         ) {
             val useRail = maxWidth >= 600.dp
 
@@ -677,9 +658,12 @@ private fun PitchFlowWorkspace(
                 )
             },
             topBar = {
-                LiquidGlassPlatformBar(
-                    modifier = Modifier.fillMaxWidth()
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = ZestSurface,
+                    contentColor = ZestInk
                 ) {
+                    Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                     val firstName = remember(effectiveProfile.fullName, userDisplayName, userEmail) {
                         effectiveProfile.fullName.ifBlank { userDisplayName }
                             .trim()
@@ -703,7 +687,7 @@ private fun PitchFlowWorkspace(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left: Time-based greeting + liquid glass project switcher pill
+                        // Left: Time-based greeting + M3 Zest project switcher pill
                         Column(
                             modifier = Modifier.weight(1f).padding(end = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -728,20 +712,23 @@ private fun PitchFlowWorkspace(
                                     modifier = Modifier.testTag("topbar_greeting")
                                 )
                             }
-                            LiquidGlassPillSurface(
+                            Surface(
                                 onClick = { showProjectSwitcher = !showProjectSwitcher },
-                                selected = showProjectSwitcher,
-                                accent = ZestPrimary,
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
-                                testTag = "project_switcher_pill",
-                                modifier = Modifier.onGloballyPositioned { coords ->
-                                    val pos = coords.positionInRoot()
-                                    projectPillBottomPx = (pos.y + coords.size.height).toInt()
-                                    projectPillCenterXPx = (pos.x + coords.size.width / 2f).toInt()
-                                }
+                                shape = RoundedCornerShape(50),
+                                color = if (showProjectSwitcher) ZestPrimarySoft else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, if (showProjectSwitcher) ZestPrimary else ZestLine),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        projectPillBottomPx = (pos.y + coords.size.height).toInt()
+                                        projectPillCenterXPx = (pos.x + coords.size.width / 2f).toInt()
+                                    }
+                                    .testTag("project_switcher_pill")
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -773,21 +760,22 @@ private fun PitchFlowWorkspace(
                             }
                         }
 
-                        // Right: Glass New Project button + Glass-rimmed User Avatar
+                        // Right: M3 New Project button + User Avatar
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            LiquidGlassIconButton(
+                            IconButton(
                                 onClick = { showCreateProject = true },
-                                icon = Icons.Rounded.Add,
-                                contentDescription = "New project",
-                                tint = ZestPrimary,
-                                accent = ZestPrimary,
-                                visualSize = 38.dp,
-                                iconSize = 20.dp,
-                                testTag = "topbar_new_project_btn"
-                            )
+                                modifier = Modifier.testTag("topbar_new_project_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "New project",
+                                    tint = ZestPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                             val initials = remember(effectiveProfile.fullName, userEmail) {
                                 val src = effectiveProfile.fullName.ifBlank { userEmail.substringBefore("@") }
                                 src.trim().split(Regex("\\s+"))
@@ -797,13 +785,12 @@ private fun PitchFlowWorkspace(
                                     .joinToString("")
                                     .ifEmpty { "F" }
                             }
-                            val topAvatarBitmap = remember(preferences.founderAvatarPath, effectiveProfile.founderAvatarThumbB64) {
+                            val topAvatarBitmap = remember(currentUserId, preferences.founderAvatarPath, effectiveProfile.founderAvatarThumbB64) {
                                 CardAssetHelper.loadBestBitmap(
                                     localPath = preferences.founderAvatarPath,
                                     cloudThumbB64 = effectiveProfile.founderAvatarThumbB64
                                 )
                             }
-                            val avatarRim = liquidGlassRimBrush(accent = ZestPrimary, strong = true)
                             IconButton(
                                 onClick = { showProfileScreen = true },
                                 modifier = Modifier.testTag("topbar_profile_avatar_btn")
@@ -812,7 +799,7 @@ private fun PitchFlowWorkspace(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .border(1.5.dp, avatarRim, CircleShape)
+                                        .border(1.5.dp, ZestPrimary, CircleShape)
                                         .padding(2.dp)
                                         .clip(CircleShape)
                                         .background(ZestPrimarySoft),
@@ -858,6 +845,8 @@ private fun PitchFlowWorkspace(
                                 )
                             }
                         }
+                        HorizontalDivider(color = ZestLine, thickness = 1.dp)
+                    }
                 }
             },
             bottomBar = {
@@ -1085,9 +1074,9 @@ private fun PitchFlowWorkspace(
                             onCheckUnresponsiveNow = { vm.checkUnresponsiveNow() },
                             onNotify = { vm.notify(it) },
                             onOpenAiCoach = { showAiCoach = true },
-                            onSignOut = { signOutUser(credentialManager, scope) },
+                            onSignOut = { signOutUser(credentialManager, scope, context) },
                             onDeleteAllData = {
-                                vm.deleteAllData { signOutUser(credentialManager, scope) }
+                                vm.deleteAllData { signOutUser(credentialManager, scope, context) }
                             }
                         )
                     }
@@ -1201,25 +1190,22 @@ private fun FloatingPillNavBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = ZestSurface,
+            border = BorderStroke(1.dp, ZestLine),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlassSurface(
-                    shape = RoundedCornerShape(32.dp),
-                    tint = ZestSurface,
-                    accent = ZestPrimary,
-                    alpha = 0.16f,
-                    borderWidth = 1.0.dp,
-                    strongRim = true,
-                    animateSheen = true,
-                    sheenAlpha = 0.12f,
-                    elevation = 18.dp
-                )
-                .padding(horizontal = 8.dp, vertical = 8.dp)
-                .testTag("floating_pill_nav_bar"),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .testTag("floating_pill_nav_bar")
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 MainTab.entries.forEach { tab ->
                     val selected = currentTab == tab
                     val pillBg by animateColorAsState(
@@ -1244,10 +1230,7 @@ private fun FloatingPillNavBar(
                             .weight(1f)
                             .clip(RoundedCornerShape(pillRadius))
                             .background(pillBg)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onSelectTab(tab) }
+                            .clickable { onSelectTab(tab) }
                             .padding(vertical = 8.dp, horizontal = 4.dp)
                             .testTag("nav_${tab.name.lowercase()}")
                     ) {
@@ -1271,6 +1254,7 @@ private fun FloatingPillNavBar(
             }
         }
     }
+}
 
 private fun tabIcon(tab: MainTab, selected: Boolean) = when (tab) {
     MainTab.OVERVIEW -> if (selected) Icons.Rounded.Dashboard else Icons.Outlined.Dashboard

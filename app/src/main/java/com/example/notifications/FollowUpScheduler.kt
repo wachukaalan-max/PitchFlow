@@ -8,6 +8,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.data.FollowUpTask
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import java.util.concurrent.TimeUnit
 
 object FollowUpScheduler {
@@ -37,7 +39,9 @@ object FollowUpScheduler {
         }
         val delayMs = (targetMs - now).coerceAtLeast(10_000L)
 
+        val ownerUid = Firebase.auth.currentUser?.uid.orEmpty()
         val input = Data.Builder()
+            .putString(NotificationHelper.EXTRA_OWNER_UID, ownerUid)
             .putString(NotificationHelper.EXTRA_TASK_ID, task.id)
             .putString(NotificationHelper.EXTRA_TASK_TITLE, task.title)
             .putString(NotificationHelper.EXTRA_INVESTOR_NAME, task.investorName)
@@ -91,5 +95,15 @@ object FollowUpScheduler {
             .build()
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork("pitchflow_unresponsive_scan_now", ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun cancelAllForSignOut(context: Context) {
+        val appCtx = context.applicationContext
+        val wm = WorkManager.getInstance(appCtx)
+        wm.cancelAllWorkByTag("followup_reminder")
+        wm.cancelAllWorkByTag("unresponsive_scan")
+        wm.cancelAllWorkByTag("unresponsive_scan_now")
+        wm.cancelUniqueWork(PERIODIC_SCAN_WORK)
+        NotificationHelper.cancelAll(appCtx)
     }
 }

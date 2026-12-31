@@ -44,6 +44,10 @@ object PitchFlowWidgetUpdater {
         ids.forEach { id -> updateWidget(context, manager, id) }
     }
 
+    fun clearAndRefresh(context: Context) {
+        saveAndRefresh(context.applicationContext, WidgetSnapshotData())
+    }
+
     fun load(context: Context): WidgetSnapshotData {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return WidgetSnapshotData(

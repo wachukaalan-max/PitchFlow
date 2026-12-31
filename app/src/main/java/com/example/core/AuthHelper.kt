@@ -126,11 +126,24 @@ fun onGoogleSignInClicked(
 fun signOutUser(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    context: Context? = null,
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
+            val departingUid = Firebase.auth.currentUser?.uid.orEmpty()
             try {
+                if (context != null) {
+                    val appCtx = context.applicationContext
+                    if (departingUid.isNotBlank()) {
+                        runCatching {
+                            com.example.data.PreferencesManager(appCtx, departingUid).clearGmailSession()
+                        }
+                    }
+                    runCatching { com.example.data.NfcCardHelper.clearHostCardEmulationPayload(appCtx) }
+                    runCatching { com.example.widgets.PitchFlowWidgetUpdater.clearAndRefresh(appCtx) }
+                    runCatching { com.example.notifications.FollowUpScheduler.cancelAllForSignOut(appCtx) }
+                }
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")

@@ -156,23 +156,8 @@ private val diligenceQuickPrompts = listOf(
     "Key risk to preempt"
 )
 
-/**
- * Computes the animated backdrop blur radius for Android 12+ (API 31+) full-focus mode.
- * Returns 0.dp when closed or on pre-Android 12 devices (where the scrim still focuses cleanly).
- */
 @Composable
-fun rememberCoachBackdropBlur(isOpen: Boolean): androidx.compose.ui.unit.Dp {
-    val target = if (isOpen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 20.dp else 0.dp
-    val animated by animateDpAsState(
-        targetValue = target,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "coach_backdrop_blur"
-    )
-    return animated
-}
+fun rememberCoachBackdropBlur(isOpen: Boolean): androidx.compose.ui.unit.Dp = 0.dp
 
 /**
  * Fixed (non-draggable) liquid AI Coach bubble anchored cleanly above the curved floating dock.
@@ -284,29 +269,19 @@ fun FloatingAiCoachOverlay(
         }
     }
 
-    // Living liquid animation clock shared by bubble aura & hovering card border/blobs.
-    val infiniteTransition = rememberInfiniteTransition(label = "liquid_coach_clock")
+    // Keep a lightweight pulse phase only while streaming/loading.
+    val isStreamingOrLoading = chatStreamingState is AsyncUiState.Streaming || chatStreamingState is AsyncUiState.Loading
+    val infiniteTransition = rememberInfiniteTransition(label = "coach_busy_clock")
     val liquidPhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6800, easing = LinearEasing),
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "liquid_phase"
+        label = "coach_phase"
     )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (chatStreamingState is AsyncUiState.Streaming || chatStreamingState is AsyncUiState.Loading) 950 else 2400,
-                easing = FastOutSlowInEasing
-            ),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "liquid_pulse"
-    )
+    val pulseScale = if (isStreamingOrLoading) 1.02f else 1f
 
     // Smooth open/close liquid morph progress (with slight elastic overshoot for fluid feel).
     val morphScaleX by animateFloatAsState(
@@ -347,19 +322,12 @@ fun FloatingAiCoachOverlay(
     Box(modifier = modifier.fillMaxSize()) {
         val bubbleSizeDp = 58.dp
 
-        // Focus scrim blocking background interactions while everything behind is blurred.
+        // Standard Material 3 modal scrim.
         if (scrimAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF1B1035).copy(alpha = scrimAlpha * 0.85f),
-                                Color(0xFF0A0614).copy(alpha = scrimAlpha * 1.15f)
-                            )
-                        )
-                    )
+                    .background(Color.Black.copy(alpha = scrimAlpha))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -371,7 +339,7 @@ fun FloatingAiCoachOverlay(
             )
         }
 
-        // Hovering liquid chat box (big enough for deep coaching, NOT full page).
+        // Opaque Material 3 Zest AI Coach dialog card.
         if (morphAlpha > 0.01f) {
             Box(
                 modifier = Modifier
@@ -383,13 +351,11 @@ fun FloatingAiCoachOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 val shape = RoundedCornerShape(cardCornerRadius)
-                val primaryColor = ZestPrimary
-                val tertiaryColor = ZestTertiary
-                val secondaryColor = ZestSecondary
-                val surfaceColor = ZestSurface
-                val isBusy = chatStreamingState is AsyncUiState.Loading || chatStreamingState is AsyncUiState.Streaming
-
-                Box(
+                Surface(
+                    shape = shape,
+                    color = ZestSurface,
+                    border = BorderStroke(1.dp, ZestLine),
+                    shadowElevation = 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 500.dp)
@@ -404,57 +370,6 @@ fun FloatingAiCoachOverlay(
                             scaleY = morphScaleY
                             alpha = morphAlpha
                         }
-                        .shadow(
-                            elevation = 28.dp,
-                            shape = shape,
-                            ambientColor = primaryColor.copy(alpha = 0.45f),
-                            spotColor = tertiaryColor.copy(alpha = 0.35f)
-                        )
-                        .clip(shape)
-                        .background(surfaceColor.copy(alpha = if (ZestThemeState.isDark) 0.94f else 0.98f))
-                        .drawBehind {
-                            // Ambient liquid gradient blobs floating gently behind the chat content.
-                            val w = size.width
-                            val h = size.height
-                            val b1x = w * (0.20f + 0.14f * cos(liquidPhase))
-                            val b1y = h * (0.14f + 0.08f * sin(liquidPhase * 1.1f))
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(primaryColor.copy(alpha = 0.14f), Color.Transparent),
-                                    center = Offset(b1x, b1y),
-                                    radius = w * 0.58f
-                                ),
-                                center = Offset(b1x, b1y),
-                                radius = w * 0.58f
-                            )
-                            val b2x = w * (0.82f + 0.12f * sin(liquidPhase * 0.9f))
-                            val b2y = h * (0.84f + 0.09f * cos(liquidPhase * 1.2f))
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(tertiaryColor.copy(alpha = 0.14f), Color.Transparent),
-                                    center = Offset(b2x, b2y),
-                                    radius = w * 0.52f
-                                ),
-                                center = Offset(b2x, b2y),
-                                radius = w * 0.52f
-                            )
-                            // Flowing liquid iridescent rim around the hovering card.
-                            val rimStroke = if (isBusy) 3.2.dp.toPx() else 2.2.dp.toPx()
-                            val shift = (liquidPhase / (2f * PI.toFloat())) * w
-                            val borderBrush = Brush.linearGradient(
-                                colors = listOf(primaryColor, tertiaryColor, secondaryColor.copy(alpha = 0.9f), primaryColor),
-                                start = Offset(-w * 0.5f + shift, 0f),
-                                end = Offset(w * 0.8f + shift, h)
-                            )
-                            drawRoundRect(
-                                brush = borderBrush,
-                                topLeft = Offset(rimStroke / 2f, rimStroke / 2f),
-                                size = Size(w - rimStroke, h - rimStroke),
-                                cornerRadius = CornerRadius(cardCornerRadius.toPx(), cardCornerRadius.toPx()),
-                                style = Stroke(width = rimStroke)
-                            )
-                        }
-                        // Absorb taps inside the card so they don't dismiss the scrim.
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -541,105 +456,21 @@ private fun LiquidCoachBubble(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val hovered by interactionSource.collectIsHoveredAsState()
-
-    val tactileScale by animateFloatAsState(
-        targetValue = when {
-            pressed -> 0.88f
-            hovered -> 1.09f
-            else -> 1f
-        },
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-        label = "coach_bubble_tactile_scale"
-    )
-
-    val primaryColor = ZestPrimary
-    val tertiaryColor = ZestTertiary
-    val secondaryColor = ZestSecondary
-
     Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(bubbleSize)
-            .hoverable(interactionSource)
-            .graphicsLayer {
-                scaleX = tactileScale
-                scaleY = tactileScale
-            }
+        modifier = modifier.size(bubbleSize)
     ) {
-        // Liquid pulsing outer halo.
-        Canvas(modifier = Modifier.size(bubbleSize + 18.dp)) {
-            val r = (size.minDimension / 2f) * (0.82f + 0.14f * (pulseScale - 0.96f) / 0.11f)
-            val wobbleX = 2.5.dp.toPx() * cos(liquidPhase * 1.4f)
-            val wobbleY = 2.5.dp.toPx() * sin(liquidPhase * 1.1f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryColor.copy(alpha = if (isBusy) 0.42f else 0.28f),
-                        tertiaryColor.copy(alpha = if (isBusy) 0.26f else 0.14f),
-                        Color.Transparent
-                    ),
-                    center = Offset(center.x + wobbleX, center.y + wobbleY),
-                    radius = r
-                ),
-                center = Offset(center.x + wobbleX, center.y + wobbleY),
-                radius = r
-            )
-        }
-
-        // Core liquid orb button.
         Surface(
             onClick = onClick,
-            interactionSource = interactionSource,
             shape = CircleShape,
-            color = Color.Transparent,
-            shadowElevation = if (hovered) 18.dp else 12.dp,
+            color = ZestPrimary,
+            contentColor = Color.White,
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .size(bubbleSize)
                 .testTag("ai_coach_floating_bubble")
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val w = size.width
-                        val h = size.height
-                        val offsetX = w * 0.18f * cos(liquidPhase)
-                        val offsetY = h * 0.18f * sin(liquidPhase * 1.2f)
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(primaryColor, Color(0xFF6B2EF5), tertiaryColor),
-                                start = Offset(offsetX, offsetY),
-                                end = Offset(w - offsetX, h - offsetY)
-                            )
-                        )
-                        // Specular liquid gloss droplet highlight.
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.48f), Color.Transparent),
-                                center = Offset(w * 0.32f, h * 0.26f),
-                                radius = w * 0.42f
-                            ),
-                            center = Offset(w * 0.32f, h * 0.26f),
-                            radius = w * 0.42f
-                        )
-                        // Warm liquid shimmer rim.
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.65f),
-                                    tertiaryColor.copy(alpha = 0.4f),
-                                    secondaryColor.copy(alpha = 0.55f),
-                                    Color.White.copy(alpha = 0.65f)
-                                )
-                            ),
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-                    }
-            ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = "Open AI Coach",
@@ -656,7 +487,7 @@ private fun LiquidCoachBubble(
                     .padding(top = 3.dp, end = 3.dp)
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(if (hasUnreadError) ZestDanger else secondaryColor)
+                    .background(if (hasUnreadError) ZestDanger else ZestSecondary)
             )
         }
     }
@@ -725,23 +556,12 @@ private fun CoachHoverPanelContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                val primaryColor = ZestPrimary
-                val tertiaryColor = ZestTertiary
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .drawBehind {
-                            val shift = 0.2f * cos(liquidPhase) * size.width
-                            drawRect(
-                                Brush.linearGradient(
-                                    colors = listOf(primaryColor, tertiaryColor),
-                                    start = Offset(shift, 0f),
-                                    end = Offset(size.width - shift, size.height)
-                                )
-                            )
-                        }
+                        .background(ZestPrimary)
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
@@ -853,8 +673,8 @@ private fun CoachHoverPanelContent(
                 item(key = "welcome_hint") {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = ZestPrimarySoft.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, ZestPrimary.copy(alpha = 0.22f)),
+                        color = ZestPrimarySoft,
+                        border = BorderStroke(1.dp, ZestLine),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -1028,8 +848,8 @@ private fun CoachHoverPanelContent(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = ZestPrimary,
                     unfocusedBorderColor = ZestLine,
-                    focusedContainerColor = ZestSurface2.copy(alpha = 0.65f),
-                    unfocusedContainerColor = ZestSurface2.copy(alpha = 0.45f)
+                    focusedContainerColor = ZestSurface2,
+                    unfocusedContainerColor = ZestSurface2
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -1284,8 +1104,8 @@ private fun AutopilotPanelContent(
             item(key = "autopilot_summary") {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = ZestSuccessSoft.copy(alpha = 0.65f),
-                    border = BorderStroke(1.dp, ZestSuccess.copy(alpha = 0.35f)),
+                    color = ZestSuccessSoft,
+                    border = BorderStroke(1.dp, ZestSuccess),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {

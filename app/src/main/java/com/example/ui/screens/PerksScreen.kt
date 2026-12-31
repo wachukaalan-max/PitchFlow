@@ -78,7 +78,7 @@ import com.example.data.PerkOutreachPack
 import com.example.data.Project
 import com.example.data.safePerkCategory
 import com.example.data.safePerkLeadStatus
-import com.example.ui.components.LiquidGlassSheetDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import com.example.ui.components.ZestCard
 import com.example.ui.components.ZestFilterPill
 import com.example.ui.components.ZestInverseCard
@@ -437,9 +437,9 @@ fun PerksScreen(
                 onClearOutreach()
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = LiquidGlassSheetDefaults.containerColor(),
-            scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-            dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+            containerColor = ZestSurface,
+            scrimColor = BottomSheetDefaults.ScrimColor,
+            dragHandle = { BottomSheetDefaults.DragHandle() },
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
             Column(

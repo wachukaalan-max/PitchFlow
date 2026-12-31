@@ -108,6 +108,7 @@ class PitchFlowViewModel(
     init {
         NotificationHelper.ensureChannels(appContext)
         viewModelScope.launch {
+            prefsManager.purgeLegacyUnscopedKeys()
             prefsManager.preferences.collect { prefs ->
                 FollowUpScheduler.syncPeriodicUnresponsiveScan(
                     context = appContext,
@@ -320,7 +321,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Perk search failed", e)
-                _perkSearchState.value = AsyncUiState.Error(e.localizedMessage ?: "Couldn't search free tech.")
+                _perkSearchState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Couldn't search free tech."))
             }
         }
     }
@@ -339,7 +340,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Perk outreach failed", e)
-                _perkOutreachState.value = AsyncUiState.Error(e.localizedMessage ?: "Draft failed.")
+                _perkOutreachState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Draft failed."))
             }
         }
     }
@@ -417,7 +418,7 @@ class PitchFlowViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Project suggestion failed", e)
-                _projectSuggestionState.value = AsyncUiState.Error(e.localizedMessage ?: "Couldn't analyze project files.")
+                _projectSuggestionState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Couldn't analyze project files."))
             }
         }
     }
@@ -986,6 +987,7 @@ class PitchFlowViewModel(
         viewModelScope.launch {
             repository.deleteAllUserData()
                 .onSuccess {
+                    runCatching { prefsManager.clearAllScopedData() }
                     notify("All account data deleted")
                     onDone()
                 }
@@ -1231,7 +1233,8 @@ class PitchFlowViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _gmailDraftReplyState.value = AsyncUiState.Error(e.localizedMessage ?: "Failed to draft reply.")
+                Log.e(TAG, "Gmail reply draft failed", e)
+                _gmailDraftReplyState.value = AsyncUiState.Error(formatFriendlyAiError(e.localizedMessage ?: "Failed to draft reply."))
             }
         }
     }

@@ -97,9 +97,9 @@ fun DevicePermissionsSetupSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LiquidGlassSheetDefaults.containerColor(),
-        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        containerColor = ZestSurface,
+        scrimColor = androidx.compose.material3.BottomSheetDefaults.ScrimColor,
+        dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(

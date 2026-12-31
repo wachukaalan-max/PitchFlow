@@ -116,12 +116,12 @@ import com.example.data.PreferencesManager
 import com.example.data.SavedAccountSummary
 import com.example.data.ScannedContact
 import com.example.data.ShareCardMode
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.statusBarsPadding
 import com.example.ui.components.DualSlidableCardsPager
 import com.example.ui.components.ImageCropEditorDialog
-import com.example.ui.components.LiquidGlassButton
-import com.example.ui.components.LiquidGlassIconButton
-import com.example.ui.components.LiquidGlassPlatformBar
-import com.example.ui.components.LiquidGlassSheetDefaults
+import com.example.ui.components.ZestOutlinedPillButton
 import com.example.ui.components.LuxuryCardThemePickerRow
 import com.example.ui.theme.ZestBackground
 import com.example.ui.theme.ZestDanger
@@ -321,78 +321,85 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(ZestBackground)
     ) {
-        // Full-width liquid glass platform header bar
-        LiquidGlassPlatformBar(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        // Solid Material 3 Zest header bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = ZestSurface,
+            contentColor = ZestInk
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    LiquidGlassIconButton(
-                        onClick = onBack,
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = ZestInk,
-                        visualSize = 38.dp,
-                        iconSize = 20.dp,
-                        testTag = "profile_back_btn"
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    val founderHeading = remember(profile.fullName, userEmail) {
-                        profile.fullName.trim().ifBlank {
-                            userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() }.ifBlank { "Founder" }
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showAccountSwitcher = true }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                            .testTag("profile_account_switcher_btn")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("profile_back_btn")
                         ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = ZestInk,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        val founderHeading = remember(profile.fullName, userEmail) {
+                            profile.fullName.trim().ifBlank {
+                                userEmail.substringBefore("@").replaceFirstChar { it.uppercaseChar() }.ifBlank { "Founder" }
+                            }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showAccountSwitcher = true }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("profile_account_switcher_btn")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = founderHeading,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ZestInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Switch account",
+                                    tint = ZestInk2,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Text(
-                                text = founderHeading,
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = ZestInk,
+                                text = "${design.name} · ${if (activeCardMode == ShareCardMode.BUSINESS) "Business" else "Personal"} Card",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZestInk2,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = "Switch account",
-                                tint = ZestInk2,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
-                        Text(
-                            text = "${design.name} · ${if (activeCardMode == ShareCardMode.BUSINESS) "Business" else "Personal"} Card",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ZestInk2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                    Spacer(Modifier.width(8.dp))
+                    ZestOutlinedPillButton(
+                        text = "Edit",
+                        icon = Icons.Outlined.Edit,
+                        onClick = { showEditSheet = true },
+                        testTag = "profile_edit_btn"
+                    )
                 }
-                Spacer(Modifier.width(8.dp))
-                LiquidGlassButton(
-                    text = "Edit",
-                    icon = Icons.Outlined.Edit,
-                    onClick = { showEditSheet = true },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = ZestInk,
-                    testTag = "profile_edit_btn"
-                )
+                HorizontalDivider(color = ZestLine, thickness = 1.dp)
             }
         }
 
@@ -1252,12 +1259,13 @@ fun ProfileScreen(
             onApply = { transform ->
                 savingCroppedImage = true
                 scope.launch {
+                    val safeUidSuffix = currentUserId.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
                     val res = withContext(Dispatchers.IO) {
                         CardAssetHelper.applyTransformAndSave(
                             context = context,
                             sourceBitmap = cropBmp,
                             transform = transform,
-                            fileName = cropTarget,
+                            fileName = "${cropTarget}_$safeUidSuffix",
                             hdDimensionPx = 1024
                         )
                     }
@@ -1333,9 +1341,9 @@ private fun AccountSwitcherBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LiquidGlassSheetDefaults.containerColor(),
-        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        containerColor = ZestSurface,
+        scrimColor = BottomSheetDefaults.ScrimColor,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("account_switcher_sheet")
     ) {
@@ -1701,9 +1709,9 @@ private fun NfcStudioSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LiquidGlassSheetDefaults.containerColor(),
-        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        containerColor = ZestSurface,
+        scrimColor = BottomSheetDefaults.ScrimColor,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -2018,9 +2026,9 @@ private fun EditProfileSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LiquidGlassSheetDefaults.containerColor(),
-        scrimColor = LiquidGlassSheetDefaults.scrimColor(),
-        dragHandle = { LiquidGlassSheetDefaults.DragHandle() },
+        containerColor = ZestSurface,
+        scrimColor = BottomSheetDefaults.ScrimColor,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
